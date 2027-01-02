@@ -30,11 +30,13 @@ import {
 } from '../src/utils/dailyNoteHelpers';
 import { filterAndRankPaletteFiles } from '../src/components/commandPalette/searchMerge';
 import {
-  CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
   DEFAULT_EDITOR_PREFS,
-  isCardModified,
 } from '../src/components/settings/defaultPrefs';
+import {
+  CARD_PREF_MAPPING,
+  isCardModified,
+} from '../src/components/settings/cardPrefMapping';
 import { dispatchGlobalKeyDown } from '../src/hooks/useGlobalShortcuts';
 
 function makeFile(name: string, dirPath = "/TeRiRi's Home"): FlattenedFileItem {

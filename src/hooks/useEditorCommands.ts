@@ -1,10 +1,21 @@
 import { useCallback } from 'react';
 import {
   stripMarkdownSyntax,
-  formatMarkdownTypographyWithSelection,
-  formatMarkdownSelectionTypography,
   type TypographySelectionFormatResult,
 } from '../utils/textHelpers';
+
+let cjkTypographyFormatterPromise: Promise<typeof import('../utils/cjkTypographyFormatter')> | null =
+  null;
+
+function loadCjkTypographyFormatter() {
+  if (!cjkTypographyFormatterPromise) {
+    cjkTypographyFormatterPromise = import('../utils/cjkTypographyFormatter').catch((err) => {
+      cjkTypographyFormatterPromise = null;
+      throw err;
+    });
+  }
+  return cjkTypographyFormatterPromise;
+}
 import { writeDocCache } from '../utils/docCache';
 import {
   DEFAULT_MAX_TAB_HISTORY,
@@ -163,6 +174,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     pendingTypingCaretSyncRef,
     activeWorkspaceIdRef,
     workspaceEpochRef,
+    activeTabPathRef,
     typographyFormatRules,
   } = editorState;
 
@@ -603,14 +615,20 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
    * - 无变更时零写入、不标脏文档、不污染历史栈。
    */
   const formatDocumentTypography = useCallback(
-    (options?: {
+    async (options?: {
       preserveFocus?: boolean;
       rules?: Record<string, boolean>;
-    }): TypographySelectionFormatResult | null => {
+    }): Promise<TypographySelectionFormatResult | null> => {
       const targetPath = activeTabPath;
       if (!targetPath) return null;
+      const initialDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
+      if (!initialDoc) return null;
+
+      const { formatMarkdownTypographyWithSelection } = await loadCjkTypographyFormatter();
+      if (activeTabPathRef.current !== targetPath) return null;
+
       const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
-      if (!latestDoc) return null;
+      if (!latestDoc || latestDoc.path !== targetPath) return null;
 
       const ta = textareaRef.current;
       const selStart = ta ? ta.selectionStart : virtualTaRef.current.start;
@@ -646,6 +664,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     },
     [
       activeTabPath,
+      activeTabPathRef,
       currentDoc,
       tabsRef,
       textareaRef,
@@ -660,14 +679,39 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
    * 有变更时以独立单步撤销快照提交并自动对齐整理后的新选区范围；无变更时零写入、不标脏文档。
    */
   const formatSelectionTypography = useCallback(
-    (options?: {
+    async (options?: {
       preserveFocus?: boolean;
       rules?: Record<string, boolean>;
-    }): TypographySelectionFormatResult | null => {
+    }): Promise<TypographySelectionFormatResult | null> => {
       const targetPath = activeTabPath;
       if (!targetPath) return null;
+      const initialDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
+      if (!initialDoc) return null;
+
+      const initialTa = textareaRef.current;
+      const initialStart = initialTa ? initialTa.selectionStart : virtualTaRef.current.start;
+      const initialEnd = initialTa ? initialTa.selectionEnd : virtualTaRef.current.end;
+      if (initialStart === initialEnd) {
+        return {
+          content: initialDoc.content,
+          changed: false,
+          changeCount: 0,
+          counts: {
+            panguSpacing: 0,
+            headingSpace: 0,
+            collapseBlankLines: 0,
+            trimTrailingWhitespace: 0,
+          },
+          selectionStart: initialStart,
+          selectionEnd: initialEnd,
+        };
+      }
+
+      const { formatMarkdownSelectionTypography } = await loadCjkTypographyFormatter();
+      if (activeTabPathRef.current !== targetPath) return null;
+
       const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
-      if (!latestDoc) return null;
+      if (!latestDoc || latestDoc.path !== targetPath) return null;
 
       const ta = textareaRef.current;
       const selStart = ta ? ta.selectionStart : virtualTaRef.current.start;
@@ -717,6 +761,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     },
     [
       activeTabPath,
+      activeTabPathRef,
       currentDoc,
       tabsRef,
       textareaRef,

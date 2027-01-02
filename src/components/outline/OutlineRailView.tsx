@@ -16,6 +16,7 @@ import {
   StableLabelSlot,
 } from '../MotionPrimitives';
 import type { OutlineSlice } from '../../hooks/useAppSlices';
+import { useHasActivated } from '../../hooks/useHasActivated';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import {
   computeNextOutlineTickIndex,
@@ -24,7 +25,10 @@ import {
 } from '../../utils/editorOverlayKeyboardNav';
 import { useOutlineSectionDrag } from './useOutlineSectionDrag';
 import { OutlineBacklinksSection } from './OutlineBacklinksSection';
-import { OutlineUnlinkedMentions } from './OutlineUnlinkedMentions';
+
+const OutlineUnlinkedMentions = React.lazy(() =>
+  import('./OutlineUnlinkedMentions').then((m) => ({ default: m.OutlineUnlinkedMentions }))
+);
 
 export const OutlineRailView = React.memo(function OutlineRailView({
   slice,
@@ -318,6 +322,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   );
 
   const effectiveOutlineExpanded = outlineExpanded || isDraggingSection;
+  const hasUnlinkedMentionsActivated = useHasActivated(
+    effectiveOutlineExpanded && unlinkedMentions.length > 0
+  );
   const itemLayoutTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
   const railTransition = isSplitResizing || reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
@@ -729,17 +736,21 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     openFileAtLocation={openFileAtLocation}
                   />
 
-                  <OutlineUnlinkedMentions
-                    unlinkedMentions={unlinkedMentions}
-                    hasPrecedingContent={headings.length > 0 || backlinks.length > 0}
-                    canShowOutlineRailRef={canShowOutlineRailRef}
-                    railContainerRef={railContainerRef}
-                    focusEditorRef={focusEditorRef}
-                    linkingMentionsRef={linkingMentionsRef}
-                    openFileAtLocation={openFileAtLocation}
-                    linkUnlinkedMention={linkUnlinkedMention}
-                    linkAllUnlinkedMentions={linkAllUnlinkedMentions}
-                  />
+                  {hasUnlinkedMentionsActivated && (
+                    <React.Suspense fallback={null}>
+                      <OutlineUnlinkedMentions
+                        unlinkedMentions={unlinkedMentions}
+                        hasPrecedingContent={headings.length > 0 || backlinks.length > 0}
+                        canShowOutlineRailRef={canShowOutlineRailRef}
+                        railContainerRef={railContainerRef}
+                        focusEditorRef={focusEditorRef}
+                        linkingMentionsRef={linkingMentionsRef}
+                        openFileAtLocation={openFileAtLocation}
+                        linkUnlinkedMention={linkUnlinkedMention}
+                        linkAllUnlinkedMentions={linkAllUnlinkedMentions}
+                      />
+                    </React.Suspense>
+                  )}
                 </SmoothResizeContainer>
               </motion.div>
             )}
