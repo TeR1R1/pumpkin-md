@@ -3,6 +3,8 @@ export const MAX_REGEX_GROUP_DEPTH = 8;
 export const MAX_REGEX_QUANTIFIER_COUNT = 100;
 export const MAX_REGEX_EXPANSION_PRODUCT = 1000;
 export const MAX_OVERLAPPING_QUANTIFIER_CHAIN = 2;
+export const MAX_OVERLAPPING_OPTIONAL_CHAIN = 8;
+export const MAX_OVERLAPPING_OPTIONAL_ALTERNATION_CHAIN = 4;
 
 export type SearchRegexErrorCode = 'REGEX_TOO_LONG' | 'UNSAFE_REGEX';
 
@@ -20,13 +22,17 @@ interface BranchAtom {
   matchSet: CharSet;
   nullable: boolean;
   hasVariableRepeatingQuantifier: boolean;
+  hasVariableOptionalQuantifier: boolean;
   hasOverlappingAlternation: boolean;
+  optionalChainWeight: number;
+  optionalAltChainWeight: number;
   maxExpansion: number;
 }
 
 interface GroupFrame {
   hasVariableQuantifier: boolean;
   hasVariableRepeatingQuantifier: boolean;
+  hasVariableOptionalQuantifier: boolean;
   hasOverlappingAlternation: boolean;
   maxExpansion: number;
   branches: BranchAtom[][];
@@ -38,6 +44,7 @@ interface ParsedQuantifier {
   max: number;
   isVariable: boolean;
   isRepeating: boolean;
+  isOptional: boolean;
 }
 
 function createEmptyCharSet(): CharSet {
@@ -301,20 +308,99 @@ function tryParseQuantifier(pattern: string, startIdx: number): ParsedQuantifier
     max,
     isVariable: min !== max,
     isRepeating: max > 1,
+    isOptional: min === 0 && max === 1,
   };
+}
+
+function getOptionalChainStats(
+  branch: BranchAtom[],
+  endIdx: number = branch.length - 1
+): {
+  optionalChainWeight: number;
+  optionalAltChainWeight: number;
+} {
+  if (endIdx < 0 || endIdx >= branch.length) {
+    return { optionalChainWeight: 0, optionalAltChainWeight: 0 };
+  }
+  const current = branch[endIdx];
+  if (!current.hasVariableOptionalQuantifier || current.optionalChainWeight <= 0) {
+    return { optionalChainWeight: 0, optionalAltChainWeight: 0 };
+  }
+
+  let optionalChainWeight = current.optionalChainWeight;
+  let optionalAltChainWeight = current.optionalAltChainWeight;
+  let rightMatchSet = current.matchSet;
+  let separatorAtoms: BranchAtom[] = [];
+
+  for (let idx = endIdx - 1; idx >= 0; idx--) {
+    const prev = branch[idx];
+    if (prev.hasVariableOptionalQuantifier && prev.optionalChainWeight > 0) {
+      if (separatorAtoms.length === 0) {
+        if (charSetsOverlap(prev.matchSet, rightMatchSet)) {
+          optionalChainWeight += prev.optionalChainWeight;
+          if (current.optionalAltChainWeight > 0 && prev.optionalAltChainWeight > 0) {
+            optionalAltChainWeight += prev.optionalAltChainWeight;
+          }
+          rightMatchSet = prev.matchSet;
+          continue;
+        }
+        if (!prev.nullable) {
+          break;
+        }
+        continue;
+      }
+
+      const separatorsBridge = separatorAtoms.every(
+        (sep) => charSetsOverlap(sep.matchSet, rightMatchSet) || charSetsOverlap(sep.matchSet, prev.matchSet)
+      );
+      if (separatorsBridge && charSetsOverlap(prev.matchSet, rightMatchSet)) {
+        optionalChainWeight += prev.optionalChainWeight;
+        if (current.optionalAltChainWeight > 0 && prev.optionalAltChainWeight > 0) {
+          optionalAltChainWeight += prev.optionalAltChainWeight;
+        }
+        rightMatchSet = prev.matchSet;
+        separatorAtoms = [];
+        continue;
+      }
+
+      if (!separatorsBridge || !prev.nullable) {
+        break;
+      }
+      continue;
+    }
+
+    if (!prev.nullable) {
+      separatorAtoms.push(prev);
+    }
+  }
+
+  return { optionalChainWeight, optionalAltChainWeight };
+}
+
+function hasUnsafeOptionalChain(branch: BranchAtom[]): boolean {
+  const stats = getOptionalChainStats(branch);
+  return (
+    stats.optionalChainWeight > MAX_OVERLAPPING_OPTIONAL_CHAIN ||
+    stats.optionalAltChainWeight > MAX_OVERLAPPING_OPTIONAL_ALTERNATION_CHAIN
+  );
 }
 
 function summarizeBranch(atoms: BranchAtom[]): {
   firstSet: CharSet;
   matchSet: CharSet;
   nullable: boolean;
+  optionalChainWeight: number;
+  optionalAltChainWeight: number;
   maxExpansion: number;
 } {
   const firstSet = createEmptyCharSet();
   const matchSet = createEmptyCharSet();
   let nullable = true;
+  let optionalChainWeight = 0;
+  let optionalAltChainWeight = 0;
   let maxExpansion = 1;
-  for (const atom of atoms) {
+  for (let idx = 0; idx < atoms.length; idx++) {
+    const atom = atoms[idx];
     if (nullable) {
       mergeCharSet(firstSet, atom.firstSet);
       if (!atom.nullable) {
@@ -322,11 +408,27 @@ function summarizeBranch(atoms: BranchAtom[]): {
       }
     }
     mergeCharSet(matchSet, atom.matchSet);
+    if (atom.hasVariableOptionalQuantifier && atom.optionalChainWeight > 0) {
+      const stats = getOptionalChainStats(atoms, idx);
+      if (stats.optionalChainWeight > optionalChainWeight) {
+        optionalChainWeight = stats.optionalChainWeight;
+      }
+      if (stats.optionalAltChainWeight > optionalAltChainWeight) {
+        optionalAltChainWeight = stats.optionalAltChainWeight;
+      }
+    }
     if (atom.maxExpansion > maxExpansion) {
       maxExpansion = atom.maxExpansion;
     }
   }
-  return { firstSet, matchSet, nullable, maxExpansion };
+  return {
+    firstSet,
+    matchSet,
+    nullable,
+    optionalChainWeight,
+    optionalAltChainWeight,
+    maxExpansion,
+  };
 }
 
 function hasOverlappingBranches(branches: BranchAtom[][]): boolean {
@@ -420,6 +522,7 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
     {
       hasVariableQuantifier: false,
       hasVariableRepeatingQuantifier: false,
+      hasVariableOptionalQuantifier: false,
       hasOverlappingAlternation: false,
       maxExpansion: 1,
       branches: [[]],
@@ -465,7 +568,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
           matchSet: emptySet,
           nullable: true,
           hasVariableRepeatingQuantifier: false,
+          hasVariableOptionalQuantifier: false,
           hasOverlappingAlternation: false,
+          optionalChainWeight: 0,
+          optionalAltChainWeight: 0,
           maxExpansion: 1,
         };
         currentBranch().push(atom);
@@ -489,7 +595,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         matchSet: cs,
         nullable: false,
         hasVariableRepeatingQuantifier: false,
+        hasVariableOptionalQuantifier: false,
         hasOverlappingAlternation: false,
+        optionalChainWeight: 0,
+        optionalAltChainWeight: 0,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -507,7 +616,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         matchSet: parsed.firstSet,
         nullable: false,
         hasVariableRepeatingQuantifier: false,
+        hasVariableOptionalQuantifier: false,
         hasOverlappingAlternation: false,
+        optionalChainWeight: 0,
+        optionalAltChainWeight: 0,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -557,6 +669,7 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       stack.push({
         hasVariableQuantifier: false,
         hasVariableRepeatingQuantifier: false,
+        hasVariableOptionalQuantifier: false,
         hasOverlappingAlternation: false,
         maxExpansion: 1,
         branches: [[]],
@@ -588,6 +701,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       const groupFirstSet = createEmptyCharSet();
       const groupMatchSet = createEmptyCharSet();
       let groupNullable = false;
+      let groupOptionalChainWeight = 0;
+      let groupOptionalAltChainWeight = 0;
       let groupMaxExpansion = 1;
       for (const branch of closed.branches) {
         const summary = summarizeBranch(branch);
@@ -595,6 +710,12 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         mergeCharSet(groupMatchSet, summary.matchSet);
         if (summary.nullable) {
           groupNullable = true;
+        }
+        if (summary.optionalChainWeight > groupOptionalChainWeight) {
+          groupOptionalChainWeight = summary.optionalChainWeight;
+        }
+        if (summary.optionalAltChainWeight > groupOptionalAltChainWeight) {
+          groupOptionalAltChainWeight = summary.optionalAltChainWeight;
         }
         if (summary.maxExpansion > groupMaxExpansion) {
           groupMaxExpansion = summary.maxExpansion;
@@ -610,6 +731,9 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       if (closed.hasVariableRepeatingQuantifier) {
         currentFrame().hasVariableRepeatingQuantifier = true;
       }
+      if (closed.hasVariableOptionalQuantifier) {
+        currentFrame().hasVariableOptionalQuantifier = true;
+      }
       if (groupHasOverlappingAlternation) {
         currentFrame().hasOverlappingAlternation = true;
       }
@@ -621,11 +745,17 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         matchSet: groupMatchSet,
         nullable: groupNullable,
         hasVariableRepeatingQuantifier: closed.hasVariableRepeatingQuantifier,
+        hasVariableOptionalQuantifier: closed.hasVariableOptionalQuantifier,
         hasOverlappingAlternation: groupHasOverlappingAlternation,
+        optionalChainWeight: groupOptionalChainWeight,
+        optionalAltChainWeight: groupOptionalAltChainWeight,
         maxExpansion: groupMaxExpansion,
       };
       currentBranch().push(atom);
       if (atom.hasVariableRepeatingQuantifier && hasUnsafeSiblingOverlap(currentBranch())) {
+        return UNSAFE_RESULT;
+      }
+      if (atom.hasVariableOptionalQuantifier && hasUnsafeOptionalChain(currentBranch())) {
         return UNSAFE_RESULT;
       }
       lastAtom = atom;
@@ -675,6 +805,19 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
             }
           }
 
+          // 校验同级分支中连续重叠的可变可选量词链（?、??、{0,1}、{0,1}? 及嵌套可选分组）以及带重叠分支的可选分组链
+          if (q.isOptional) {
+            lastAtom.hasVariableOptionalQuantifier = true;
+            lastAtom.optionalChainWeight += 1;
+            if (lastAtom.hasOverlappingAlternation) {
+              lastAtom.optionalAltChainWeight += 1;
+            }
+            currentFrame().hasVariableOptionalQuantifier = true;
+            if (hasUnsafeOptionalChain(currentBranch())) {
+              return UNSAFE_RESULT;
+            }
+          }
+
           if (lastClosedGroup !== null && q.isRepeating) {
             // Nested quantifier: e.g. (a+)+, (a*)*, ([a-z]+){2,}, ([a-z]+)*$, (a?)+
             if (lastClosedGroup.hasVariableQuantifier) {
@@ -703,7 +846,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         matchSet: emptySet,
         nullable: true,
         hasVariableRepeatingQuantifier: false,
+        hasVariableOptionalQuantifier: false,
         hasOverlappingAlternation: false,
+        optionalChainWeight: 0,
+        optionalAltChainWeight: 0,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -721,7 +867,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         matchSet: wildcardSet,
         nullable: false,
         hasVariableRepeatingQuantifier: false,
+        hasVariableOptionalQuantifier: false,
         hasOverlappingAlternation: false,
+        optionalChainWeight: 0,
+        optionalAltChainWeight: 0,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -738,7 +887,10 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       matchSet: literalSet,
       nullable: false,
       hasVariableRepeatingQuantifier: false,
+      hasVariableOptionalQuantifier: false,
       hasOverlappingAlternation: false,
+      optionalChainWeight: 0,
+      optionalAltChainWeight: 0,
       maxExpansion: 1,
     };
     currentBranch().push(atom);
