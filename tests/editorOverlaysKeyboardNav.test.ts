@@ -741,6 +741,7 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
   it('OutlineRailView & OutlineUnlinkedMentions keep unpinned outline open via aria-disabled, wire aria-controls, and migrate focus after mention linking', () => {
     const outlineRailSrc = readSrc('src/components/outline/OutlineRailView.tsx');
     const mentionsSrc = readSrc('src/components/outline/OutlineUnlinkedMentions.tsx');
+    const mentionsListSrc = readSrc('src/components/outline/OutlineUnlinkedMentionsList.tsx');
 
     // 折叠开关与列表容器通过稳定 id + aria-controls 建立语义关联
     assert.match(mentionsSrc, /OUTLINE_UNLINKED_MENTIONS_LIST_ID\s*=\s*'outline-unlinked-mentions-list'/);
@@ -749,12 +750,13 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
       /data-testid="outline-unlinked-mentions-toggle"[\s\S]{0,160}aria-controls=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}/
     );
     assert.match(
-      mentionsSrc,
-      /id=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}[\s\S]{0,120}data-testid="outline-unlinked-mentions-list"/
+      mentionsListSrc,
+      /id=\{listId\}[\s\S]{0,120}data-testid="outline-unlinked-mentions-list"/
     );
 
     // 全部链接与单条链接按钮改用 aria-disabled 保活焦点，不再绑定原生 disabled={linkingMentions}
     assert.doesNotMatch(mentionsSrc, /(?<!aria-)disabled=\{linkingMentions\}/);
+    assert.doesNotMatch(mentionsListSrc, /(?<!aria-)disabled=\{linkingMentions\}/);
     assert.match(
       mentionsSrc,
       /data-testid="outline-link-all-mentions-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
@@ -764,11 +766,11 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
       /data-testid="outline-link-all-mentions-btn"[\s\S]{0,420}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
     );
     assert.match(
-      mentionsSrc,
+      mentionsListSrc,
       /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
     );
     assert.match(
-      mentionsSrc,
+      mentionsListSrc,
       /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,800}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
     );
 
