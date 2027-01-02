@@ -28,6 +28,11 @@ export interface WriteDocCacheOptions {
   dirty: boolean;
   updatedAt?: number;
   maxLength?: number;
+  /**
+   * 为 true 且写入 `dirty: false` 时，写入或执行超长干净文档清理前先检查当前 IndexedDB 与 localStorage 记录；
+   * 若已存在 `dirty: true` 未保存草稿则跳过覆盖与删除，避免只读后台水合破坏离线/崩溃恢复草稿。
+   */
+  preserveDirty?: boolean;
 }
 
 export interface ServerFirstResolution {
@@ -163,13 +168,39 @@ export async function listCachedDocsAsync(
   return Array.from(byPath.values());
 }
 
+async function hasExistingDirtyDocCache(
+  filePath: string,
+  workspaceId?: string
+): Promise<boolean> {
+  if (readDocCache(filePath, workspaceId)?.dirty) {
+    return true;
+  }
+  if (typeof indexedDB !== 'undefined') {
+    const { readIdbDocCache } = await loadIdbDocStore();
+    const idbRecord = await readIdbDocCache(filePath, workspaceId);
+    if (idbRecord?.dirty) {
+      return true;
+    }
+    // 异步读取 IndexedDB 期间再次兜底检查 localStorage，避免并发写入脏草稿被覆盖
+    if (readDocCache(filePath, workspaceId)?.dirty) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function writeDocCacheAsync(
   filePath: string,
   content: string,
   options: WriteDocCacheOptions,
   workspaceId?: string
 ): Promise<boolean> {
-  const { dirty, updatedAt = Date.now(), maxLength } = options;
+  const { dirty, updatedAt = Date.now(), maxLength, preserveDirty = false } = options;
+  const shouldPreserveDirty = preserveDirty && !dirty;
+
+  if (shouldPreserveDirty && (await hasExistingDirtyDocCache(filePath, workspaceId))) {
+    return false;
+  }
 
   if (maxLength !== undefined && Number.isFinite(maxLength) && content.length > maxLength) {
     // Never leave a stale dirty draft cached when syncing/saving an oversized clean document.
@@ -205,6 +236,28 @@ export async function writeDocCacheAsync(
 }
 
 /**
+ * 专用受保护干净缓存写入辅助函数：仅当 IndexedDB 与 localStorage 中均不存在 `dirty: true` 草稿时
+ * 才写入 `dirty: false` 缓存（或执行超长干净文档清理），否则直接跳过返回 `false`。
+ */
+export async function writeCleanDocCacheIfNotDirty(
+  filePath: string,
+  content: string,
+  options?: Omit<WriteDocCacheOptions, 'dirty' | 'preserveDirty'>,
+  workspaceId?: string
+): Promise<boolean> {
+  return writeDocCacheAsync(
+    filePath,
+    content,
+    {
+      ...options,
+      dirty: false,
+      preserveDirty: true,
+    },
+    workspaceId
+  );
+}
+
+/**
  * Persists full-length document cache (including >120,000-char documents) into IndexedDB,
  * isolated by workspaceId. Removes any legacy localStorage document blob so localStorage
  * remains lightweight.
@@ -215,9 +268,33 @@ export function writeDocCache(
   options: WriteDocCacheOptions,
   workspaceId?: string
 ): boolean {
-  const { dirty, updatedAt = Date.now(), maxLength } = options;
+  const { dirty, updatedAt = Date.now(), maxLength, preserveDirty = false } = options;
+  const shouldPreserveDirty = preserveDirty && !dirty;
+  const isOversized =
+    maxLength !== undefined && Number.isFinite(maxLength) && content.length > maxLength;
 
-  if (maxLength !== undefined && Number.isFinite(maxLength) && content.length > maxLength) {
+  if (shouldPreserveDirty) {
+    if (readDocCache(filePath, workspaceId)?.dirty) {
+      return false;
+    }
+    if (typeof indexedDB !== 'undefined') {
+      void writeDocCacheAsync(
+        filePath,
+        content,
+        { dirty, updatedAt, maxLength, preserveDirty: true },
+        workspaceId
+      ).catch((err) => {
+        console.warn('[docCache] 受保护写入 IndexedDB 文档缓存失败:', {
+          filePath,
+          workspaceId,
+          error: err,
+        });
+      });
+      return !isOversized;
+    }
+  }
+
+  if (isOversized) {
     // Never leave a stale dirty draft cached when syncing/saving an oversized clean document.
     if (!dirty) {
       removeDocCache(filePath, workspaceId);
