@@ -107,6 +107,13 @@ export function sanitizeImportRelativePath(rawPath: string): {
 }
 
 /**
+ * 识别 POSIX（`/`）与 Windows（`\`）风格的 ZIP 目录条目（含混合斜杠目录如 `a/b\`）。
+ */
+export function isZipDirectoryEntry(rawName: string): boolean {
+  return rawName.endsWith('/') || rawName.endsWith('\\');
+}
+
+/**
  * 使用 `fflate` 安全解包 ZIP 归档：
  * 1. 先校验原始压缩包体积上限，再通过 `unzipSync(..., { filter })` 在解压前按目录、路径安全、扩展名、单文件上限、
  *    条目数上限与累计未压缩体积上限进行前置拦截，防止高压缩比 ZIP 炸弹耗尽内存；
@@ -132,8 +139,8 @@ export function extractSafeZipEntries(zipBytes: Uint8Array): ZipExtractionReport
 
   const filter = (file: UnzipFileInfo): boolean => {
     const rawName = file.name;
-    // 跳过目录条目
-    if (rawName.endsWith('/')) return false;
+    // 跳过 POSIX 与 Windows 风格目录条目
+    if (isZipDirectoryEntry(rawName)) return false;
 
     const { safePath, unsafe } = sanitizeImportRelativePath(rawName);
     if (!safePath) {
@@ -193,7 +200,7 @@ export function extractSafeZipEntries(zipBytes: Uint8Array): ZipExtractionReport
 
   // 解压后基于实际 data.byteLength 执行二次兜底核验，防范伪造 ZIP 头绕过
   for (const [rawName, data] of Object.entries(unzipped)) {
-    if (rawName.endsWith('/')) continue;
+    if (isZipDirectoryEntry(rawName)) continue;
 
     if (entries.length >= MAX_ZIP_IMPORT_ENTRIES) {
       truncatedByLimit = true;
