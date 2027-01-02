@@ -100,7 +100,82 @@ export interface WikilinkEmbedResolveResult {
 }
 
 export const NOTE_EXTENSION_RE = /\.(?:md|markdown|mdx|txt)$/i;
-export const FENCE_OPEN_OR_CLOSE_RE = /^\s*(?:```|~~~)/;
+
+export interface CodeFenceState {
+  char: '`' | '~';
+  length: number;
+}
+
+export interface CodeFenceAdvanceResult {
+  nextState: CodeFenceState | null;
+  isFenceLine: boolean;
+}
+
+const CODE_FENCE_OPEN_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+const CODE_FENCE_CLOSE_RE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
+
+/**
+ * 匹配符合 CommonMark 规范的围栏代码块起始行：
+ * - 记录围栏字符（`` ` `` 或 `~`）与连续长度（`>= 3`）；
+ * - 反引号围栏后的信息字符串不得包含反引号（避免将单行行内代码误判为围栏开启）；
+ * - 兼容行尾 `\r`（CRLF 文档）。
+ */
+export function matchCodeFenceOpen(line: string): CodeFenceState | null {
+  const normalizedLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const match = normalizedLine.match(CODE_FENCE_OPEN_RE);
+  if (!match) return null;
+
+  const fenceToken = match[1];
+  const infoString = match[2];
+  const char = fenceToken[0] as '`' | '~';
+
+  if (char === '`' && infoString.includes('`')) {
+    return null;
+  }
+
+  return {
+    char,
+    length: fenceToken.length,
+  };
+}
+
+/**
+ * 判断当前行是否为指定活跃围栏的合法 CommonMark 闭合行：
+ * - 字符必须与当前围栏字符一致且长度 `>=` 起始长度；
+ * - 其后仅允许可选空格、制表符或 `\r`，不得带有信息字符串。
+ */
+export function isCodeFenceClose(line: string, activeFence: CodeFenceState): boolean {
+  const normalizedLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const match = normalizedLine.match(CODE_FENCE_CLOSE_RE);
+  if (!match) return false;
+
+  const fenceToken = match[1];
+  return fenceToken[0] === activeFence.char && fenceToken.length >= activeFence.length;
+}
+
+/**
+ * 推进围栏代码块状态机：
+ * - 已处于围栏内时，仅合法闭合行会退出围栏并将 `isFenceLine` 标记为 `true`；
+ * - 处于围栏外时，合法起始行会开启围栏并将 `isFenceLine` 标记为 `true`。
+ */
+export function advanceCodeFenceState(
+  activeFence: CodeFenceState | null,
+  line: string
+): CodeFenceAdvanceResult {
+  if (activeFence !== null) {
+    if (isCodeFenceClose(line, activeFence)) {
+      return { nextState: null, isFenceLine: true };
+    }
+    return { nextState: activeFence, isFenceLine: false };
+  }
+
+  const opened = matchCodeFenceOpen(line);
+  if (opened) {
+    return { nextState: opened, isFenceLine: true };
+  }
+
+  return { nextState: null, isFenceLine: false };
+}
 
 export function isWikilinkScannableDoc(filePath: string): boolean {
   return NOTE_EXTENSION_RE.test((filePath || '').trim());
@@ -198,18 +273,19 @@ export function extractWikilinksFromContent(content: string): WikilinkOccurrence
 
   const results: WikilinkOccurrence[] = [];
   const lines = content.split('\n');
-  let inFencedCode = false;
+  let activeFence: CodeFenceState | null = null;
   let lineStartOffset = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (FENCE_OPEN_OR_CLOSE_RE.test(line)) {
-      inFencedCode = !inFencedCode;
+    const fenceStep = advanceCodeFenceState(activeFence, line);
+    activeFence = fenceStep.nextState;
+    if (fenceStep.isFenceLine) {
       lineStartOffset += line.length + 1;
       continue;
     }
 
-    if (!inFencedCode && line.includes('[[')) {
+    if (activeFence === null && line.includes('[[')) {
       const collectFromSegment = (segment: string, segBaseOffset: number) => {
         const tokens = tokenizeInlineMarkdown(segment);
         for (const tok of tokens) {

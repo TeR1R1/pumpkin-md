@@ -7,9 +7,9 @@ import {
   type InlineMarkdownTokenType,
 } from '../markdownGrammar';
 import {
+  advanceCodeFenceState,
   buildSnippet,
   extractWikilinksFromContent,
-  FENCE_OPEN_OR_CLOSE_RE,
   fuzzySubsequenceScore,
   getDocDisplayTitle,
   getDocFileName,
@@ -18,6 +18,7 @@ import {
   normalizeWikilinkTarget,
   parseWikilinkTarget,
   type BacklinkItem,
+  type CodeFenceState,
   type UnlinkedMentionItem,
   type UnlinkedMentionTerm,
   type WikilinkCandidate,
@@ -359,23 +360,24 @@ export function findUnlinkedMentionsInContent(
   const sourceTitle = getDocDisplayTitle(sourcePath);
   const results: UnlinkedMentionItem[] = [];
 
-  let inFencedCode = false;
+  let activeFence: CodeFenceState | null = null;
   let inDisplayMath = false;
 
   for (let i = startLineIdx; i < lines.length; i++) {
     const line = lines[i];
-    if (FENCE_OPEN_OR_CLOSE_RE.test(line)) {
-      inFencedCode = !inFencedCode;
+    const fenceStep = advanceCodeFenceState(activeFence, line);
+    activeFence = fenceStep.nextState;
+    if (fenceStep.isFenceLine) {
       lineStartOffset += line.length + 1;
       continue;
     }
-    if (!inFencedCode && DISPLAY_MATH_FENCE_RE.test(line)) {
+    if (activeFence === null && DISPLAY_MATH_FENCE_RE.test(line)) {
       inDisplayMath = !inDisplayMath;
       lineStartOffset += line.length + 1;
       continue;
     }
 
-    if (!inFencedCode && !inDisplayMath && line.trim().length > 0 && !REF_LINK_DEF_RE.test(line)) {
+    if (activeFence === null && !inDisplayMath && line.trim().length > 0 && !REF_LINK_DEF_RE.test(line)) {
       const lineLower = line.toLowerCase();
       let lineHasCandidate = false;
       for (const t of preparedTerms) {

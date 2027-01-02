@@ -6,6 +6,9 @@ import path from 'node:path';
 import {
   buildWikilinkRenameMappings,
   computeShortestUniqueWikilinkTarget,
+  extractDocHeadings,
+  extractWikilinksFromContent,
+  extractWikilinkSectionContent,
   isWikilinkScannableDoc,
   rewriteWikilinksInContent,
 } from '../src/utils/wikilinkHelpers';
@@ -124,6 +127,161 @@ describe('双链精准重写引擎（wikilinkHelpers）', () => {
         '结尾真实引用：![[系统架构定稿#总结]]。',
       ].join('\n')
     );
+  });
+
+  it('在 4 反引号嵌套 3 反引号、~~~markdown 嵌套 3 反引号及 CRLF 嵌套围栏下保留代码块内 [[OldName]] 仅改写正文双链', () => {
+    const prePaths = [
+      "/TeRiRi's Home/OldName.md",
+      "/TeRiRi's Home/指南.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/OldName.md",
+      "/TeRiRi's Home/NewName.md",
+      prePaths
+    );
+
+    const nestedContent = [
+      '前文正文引用：[[OldName]]。',
+      '````markdown',
+      '```md',
+      '内层 3 反引号代码块中的 [[OldName]] 与 ![[OldName#章节]] 不应改写',
+      '```',
+      '````info-not-closing',
+      '外层 4 反引号未闭合前仍属于代码块：[[OldName]]',
+      '````\t ',
+      '中间正文引用：[[OldName|别名]]。',
+      '~~~markdown',
+      '```ts',
+      '// 波浪线围栏嵌套 3 反引号中的 [[OldName]] 不应改写',
+      '```',
+      '仍处于波浪线围栏内的 [[OldName]] 不应改写',
+      '~~~',
+      '```inline [[OldName]]``` 后方正文引用：[[OldName#总结]]。',
+    ].join('\n');
+
+    const extracted = extractWikilinksFromContent(nestedContent);
+    assert.deepEqual(
+      extracted.map((occ) => ({
+        line: occ.line,
+        raw: occ.raw,
+        slice: nestedContent.slice(occ.offset, occ.offset + occ.length),
+      })),
+      [
+        { line: 1, raw: '[[OldName]]', slice: '[[OldName]]' },
+        { line: 9, raw: '[[OldName|别名]]', slice: '[[OldName|别名]]' },
+        { line: 16, raw: '[[OldName#总结]]', slice: '[[OldName#总结]]' },
+      ]
+    );
+
+    const rewritten = rewriteWikilinksInContent(nestedContent, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/指南.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+    assert.equal(rewritten.changed, true);
+    assert.equal(rewritten.replacementCount, 3);
+    assert.equal(
+      rewritten.content,
+      [
+        '前文正文引用：[[NewName]]。',
+        '````markdown',
+        '```md',
+        '内层 3 反引号代码块中的 [[OldName]] 与 ![[OldName#章节]] 不应改写',
+        '```',
+        '````info-not-closing',
+        '外层 4 反引号未闭合前仍属于代码块：[[OldName]]',
+        '````\t ',
+        '中间正文引用：[[NewName|别名]]。',
+        '~~~markdown',
+        '```ts',
+        '// 波浪线围栏嵌套 3 反引号中的 [[OldName]] 不应改写',
+        '```',
+        '仍处于波浪线围栏内的 [[OldName]] 不应改写',
+        '~~~',
+        '```inline [[OldName]]``` 后方正文引用：[[NewName#总结]]。',
+      ].join('\n')
+    );
+
+    // CRLF 换行符下的嵌套围栏提取与重写
+    const crlfContent = [
+      'CRLF 开头引用：[[OldName]]',
+      '````markdown',
+      '```md',
+      'CRLF 嵌套块内保持原样：[[OldName]]',
+      '```',
+      '````  ',
+      '~~~markdown',
+      '```',
+      'CRLF 波浪线嵌套块内保持原样：[[OldName]]',
+      '```',
+      '~~~',
+      'CRLF 结尾引用：![[OldName#结尾]]',
+    ].join('\r\n');
+
+    const crlfExtracted = extractWikilinksFromContent(crlfContent);
+    assert.deepEqual(
+      crlfExtracted.map((occ) => ({
+        line: occ.line,
+        raw: occ.raw,
+        slice: crlfContent.slice(occ.offset, occ.offset + occ.length),
+      })),
+      [
+        { line: 1, raw: '[[OldName]]', slice: '[[OldName]]' },
+        { line: 12, raw: '![[OldName#结尾]]', slice: '![[OldName#结尾]]' },
+      ]
+    );
+
+    const crlfRewritten = rewriteWikilinksInContent(crlfContent, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/指南.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+    assert.equal(crlfRewritten.changed, true);
+    assert.equal(crlfRewritten.replacementCount, 2);
+    assert.equal(
+      crlfRewritten.content,
+      [
+        'CRLF 开头引用：[[NewName]]',
+        '````markdown',
+        '```md',
+        'CRLF 嵌套块内保持原样：[[OldName]]',
+        '```',
+        '````  ',
+        '~~~markdown',
+        '```',
+        'CRLF 波浪线嵌套块内保持原样：[[OldName]]',
+        '```',
+        '~~~',
+        'CRLF 结尾引用：![[NewName#结尾]]',
+      ].join('\r\n')
+    );
+
+    // 同步验证章节标题提取与章节正文提取在嵌套围栏下不被内部 `#` 标题干扰
+    const sectionDoc = [
+      '## 目标章节',
+      '````markdown',
+      '```md',
+      '## 嵌套代码块里的伪标题不应截断章节',
+      '```',
+      '````',
+      '章节尾段正文',
+      '## 下一章节',
+      '下一章节内容',
+    ].join('\r\n');
+
+    const headings = extractDocHeadings(sectionDoc);
+    assert.deepEqual(
+      headings.map((h) => h.text),
+      ['目标章节', '下一章节']
+    );
+
+    const section = extractWikilinkSectionContent(sectionDoc, '目标章节');
+    assert.equal(section.found, true);
+    assert.match(section.content, /## 嵌套代码块里的伪标题不应截断章节/);
+    assert.match(section.content, /章节尾段正文/);
+    assert.doesNotMatch(section.content, /下一章节内容/);
   });
 
   it('文件夹批量移动时更新路径限定双链，同时保持无重名歧义短链简洁不拉长', () => {
