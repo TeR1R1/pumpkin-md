@@ -4,13 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  applyUnlinkedMentionLinksToContent,
   buildUnlinkedMentionTerms,
   computeUnlinkedMentionsForDoc,
   extractDocAliasesFromContent,
   findUnlinkedMentionsInContent,
-  formatUnlinkedMentionWikilink,
 } from '../src/utils/wikilinkHelpers';
+import {
+  applyUnlinkedMentionLinksToContent,
+  formatUnlinkedMentionWikilink,
+} from '../src/utils/wikilink/renameRewriter';
 import {
   applyBatchContentUpdatesToTabs,
   executeWorkspaceUnlinkedMentionLinks,
@@ -516,6 +518,7 @@ describe('右侧大纲浮层与状态切片集成约束', () => {
   it('canShowOutlineRail 纳入 unlinkedMentions，区块默认折叠并复用 SmoothCollapse 与语义变量', () => {
     const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
     const mentionsSrc = readSrc('src/components/outline/OutlineUnlinkedMentions.tsx');
+    const mentionsListSrc = readSrc('src/components/outline/OutlineUnlinkedMentionsList.tsx');
     assert.match(
       outlineSrc,
       /\(headings\.length > 0 \|\| backlinks\.length > 0 \|\| unlinkedMentions\.length > 0\)/
@@ -524,7 +527,7 @@ describe('右侧大纲浮层与状态切片集成约束', () => {
     assert.match(mentionsSrc, /data-testid="outline-unlinked-mentions-section"/);
     assert.match(mentionsSrc, /data-testid="outline-unlinked-mentions-toggle"/);
     assert.match(mentionsSrc, /data-testid="outline-link-all-mentions-btn"/);
-    assert.match(mentionsSrc, /data-testid="outline-link-mention-btn"/);
+    assert.match(mentionsListSrc, /data-testid="outline-link-mention-btn"/);
     assert.match(mentionsSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
 
     const slicesSrc = readSrc('src/hooks/useAppSlices.ts');

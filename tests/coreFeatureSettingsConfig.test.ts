@@ -3,10 +3,12 @@ import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  CARD_PREF_MAPPING,
   DEFAULT_EDITOR_PREFS,
-  countModifiedPrefs,
 } from '../src/components/settings/defaultPrefs.ts';
+import {
+  CARD_PREF_MAPPING,
+  countModifiedPrefs,
+} from '../src/components/settings/cardPrefMapping.ts';
 import {
   SETTING_ENTRY_DOMAIN_MAP,
   getSettingEntryDomain,

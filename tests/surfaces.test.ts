@@ -105,8 +105,8 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     const contextMenuSrc = readSrc('src/components/ContextMenuPopover.tsx');
     assert.doesNotMatch(contextMenuSrc, /h-\[1px\]\s+bg-\[var\(--border-subtle\)\]/);
 
-    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
-    const popoverBlock = statusBarSrc.match(
+    const statusBarPopoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
+    const popoverBlock = statusBarPopoverSrc.match(
       /data-testid="status-bar-details-popover"[\s\S]*?自定义状态栏/
     )?.[0] ?? '';
     assert.ok(popoverBlock.length > 0, 'Could not locate status-bar-details-popover markup');

@@ -180,6 +180,7 @@ describe('大纲状态栏、设置浮层按压与全局 CSS 令牌补齐门禁',
   it('OutlineRailView 与 StatusBarMetadata 消除大纲手柄 opacity-30、保存提示改用 SmoothSwap、阅读进度条改用 .reading-progress-fill', () => {
     const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
     const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    const statusBarPopoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
     assert.doesNotMatch(
       outlineSrc,
       /<GripVertical[\s\S]{0,220}opacity-30/,
@@ -190,7 +191,7 @@ describe('大纲状态栏、设置浮层按压与全局 CSS 令牌补齐门禁',
       /<GripVertical[\s\S]{0,450}text-\[var\(--text-muted\)\][\s\S]{0,200}text-\[var\(--text-secondary\)\]/
     );
     assert.match(
-      statusBarSrc,
+      statusBarPopoverSrc,
       /<SmoothSwap[\s\S]{0,120}swapKey=\{isDirty \? 'dirty' : 'clean'\}/
     );
     assert.doesNotMatch(

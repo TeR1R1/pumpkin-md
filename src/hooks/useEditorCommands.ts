@@ -1,8 +1,6 @@
 import { useCallback } from 'react';
 import {
   stripMarkdownSyntax,
-  formatMarkdownTypographyWithSelection,
-  formatMarkdownSelectionTypography,
   type TypographySelectionFormatResult,
 } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
@@ -142,6 +140,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
   const {
     setTabs,
     activeTabPath,
+    activeTabPathRef,
     setSaveState,
     fontSize,
     expPushAnim,
@@ -603,12 +602,18 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
    * - 无变更时零写入、不标脏文档、不污染历史栈。
    */
   const formatDocumentTypography = useCallback(
-    (options?: {
+    async (options?: {
       preserveFocus?: boolean;
       rules?: Record<string, boolean>;
-    }): TypographySelectionFormatResult | null => {
+    }): Promise<TypographySelectionFormatResult | null> => {
       const targetPath = activeTabPath;
       if (!targetPath) return null;
+
+      const { formatMarkdownTypographyWithSelection } = await import(
+        '../utils/cjkTypographyFormatter'
+      );
+      if (activeTabPathRef.current !== targetPath) return null;
+
       const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
       if (!latestDoc) return null;
 
@@ -646,6 +651,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     },
     [
       activeTabPath,
+      activeTabPathRef,
       currentDoc,
       tabsRef,
       textareaRef,
@@ -660,12 +666,18 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
    * 有变更时以独立单步撤销快照提交并自动对齐整理后的新选区范围；无变更时零写入、不标脏文档。
    */
   const formatSelectionTypography = useCallback(
-    (options?: {
+    async (options?: {
       preserveFocus?: boolean;
       rules?: Record<string, boolean>;
-    }): TypographySelectionFormatResult | null => {
+    }): Promise<TypographySelectionFormatResult | null> => {
       const targetPath = activeTabPath;
       if (!targetPath) return null;
+
+      const { formatMarkdownSelectionTypography } = await import(
+        '../utils/cjkTypographyFormatter'
+      );
+      if (activeTabPathRef.current !== targetPath) return null;
+
       const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
       if (!latestDoc) return null;
 
@@ -717,6 +729,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     },
     [
       activeTabPath,
+      activeTabPathRef,
       currentDoc,
       tabsRef,
       textareaRef,

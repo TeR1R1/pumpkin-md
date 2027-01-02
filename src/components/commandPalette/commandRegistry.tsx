@@ -825,13 +825,13 @@ export function buildCommandItems({
         return ta && ta.selectionEnd > ta.selectionStart ? '整篇文档' : undefined;
       })(),
       icon: <Sparkles className="w-4 h-4" />,
-      run: () => {
+      run: async () => {
         closePalette(true);
         if (!activeTabPath) {
           showToast('当前没有打开中的文档');
           return;
         }
-        const res = formatDocumentTypography?.();
+        const res = await formatDocumentTypography?.();
         if (!res) {
           showToast('当前没有打开中的文档');
           return;
@@ -855,9 +855,9 @@ export function buildCommandItems({
           keywords: '选区 排版 整理 盘古 盘古之白 格式化 局部 typography pangu selection format',
           badge: '当前选区',
           icon: <Sparkles className="w-4 h-4" />,
-          run: () => {
+          run: async () => {
             closePalette(true);
-            const res = formatSelectionTypography?.();
+            const res = await formatSelectionTypography?.();
             if (!res) {
               showToast('当前没有打开中的文档');
               return;

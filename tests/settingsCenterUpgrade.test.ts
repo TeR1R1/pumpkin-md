@@ -4,14 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_EDITOR_PREFS,
+  createDefaultEditorPrefs,
+} from '../src/components/settings/defaultPrefs';
+import {
   CARD_PREF_MAPPING,
   RESETTABLE_CARD_IDS,
   TOTAL_RESETTABLE_PREF_COUNT,
-  createDefaultEditorPrefs,
   isResettableCardId,
   isCardModified,
   countModifiedPrefs,
-} from '../src/components/settings/defaultPrefs';
+} from '../src/components/settings/cardPrefMapping';
 import {
   distributeCardsIntoColumns,
   computeCardSearchMatches,

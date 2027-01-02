@@ -44,10 +44,10 @@ import {
   type AmbientSoundscapeModule,
 } from '../src/utils/ambientSoundscapeLoader';
 import {
-  CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
+import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
 import type { ColorPresetId } from '../src/types/editor';
 
 const REPO_ROOT = process.cwd();

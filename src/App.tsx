@@ -180,7 +180,11 @@ export default function App() {
   const openCursorPreviewCardRef = useRef<(() => boolean) | null>(null);
   const openExcerptCardStudioRef = useRef<(() => void) | null>(null);
   const beforeManualSaveRef = useRef<
-    ((filePath: string, contentToSave: string) => string | null | undefined) | null
+    | ((
+        filePath: string,
+        contentToSave: string
+      ) => string | null | undefined | Promise<string | null | undefined>)
+    | null
   >(null);
   const shortcutFocusStateRef = useRef({
     outlinePinned: editorState.outlinePinned,
@@ -250,11 +254,11 @@ export default function App() {
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);
   const editorCommands = useEditorCommands({ editorState, metrics });
-  beforeManualSaveRef.current = (filePath: string, contentToSave: string) => {
+  beforeManualSaveRef.current = async (filePath: string, contentToSave: string) => {
     if (!editorState.autoFormatOnSave) return null;
     if (filePath !== editorState.activeTabPathRef.current) return null;
-    const res = editorCommands.formatDocumentTypography({ preserveFocus: true });
-    if (res && res.changed && res.changeCount > 0) {
+    const res = await editorCommands.formatDocumentTypography({ preserveFocus: true });
+    if (res) {
       return res.content;
     }
     return contentToSave;
@@ -633,8 +637,8 @@ export default function App() {
     }
   }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
 
-  const handleFormatSelectionTypography = useCallback(() => {
-    const res = actions.formatSelectionTypography();
+  const handleFormatSelectionTypography = useCallback(async () => {
+    const res = await actions.formatSelectionTypography();
     if (!res) return;
     if (res.changeCount > 0) {
       actions.showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);

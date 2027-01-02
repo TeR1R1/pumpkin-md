@@ -182,7 +182,12 @@ export interface WorkspaceSyncOptions {
   toggleSplitPaneFocus?: () => boolean;
   /** 显式手动保存当前激活文档前触发的可选钩子（用于“保存时自动整理排版”静默整理并返回最新内容） */
   beforeManualSaveRef?: {
-    current: ((filePath: string, contentToSave: string) => string | null | undefined) | null;
+    current:
+      | ((
+          filePath: string,
+          contentToSave: string
+        ) => string | null | undefined | Promise<string | null | undefined>)
+      | null;
   };
 }
 
@@ -601,7 +606,19 @@ export function useWorkspaceSync(
 
       let finalContent = contentToSave;
       if (showConfirm && filePath === state.activeTabPathRef.current && options?.beforeManualSaveRef?.current) {
-        const prepared = options.beforeManualSaveRef.current(filePath, contentToSave);
+        const prepared = await options.beforeManualSaveRef.current(filePath, contentToSave);
+        if (
+          !shouldExecuteQueuedPathWrite({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: wsEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            taskSeq: nextSeq,
+            latestSeq: saveSeqByPathRef.current.get(seqKey),
+          })
+        ) {
+          return true;
+        }
         if (typeof prepared === 'string') {
           finalContent = prepared;
         }

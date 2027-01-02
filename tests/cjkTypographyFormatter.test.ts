@@ -5,10 +5,12 @@ import path from 'node:path';
 import {
   TYPOGRAPHY_RULE_ITEMS,
   DEFAULT_TYPOGRAPHY_FORMAT_RULES,
+} from '../src/utils/textHelpers';
+import {
   formatMarkdownTypography,
   formatMarkdownTypographyWithSelection,
   formatMarkdownSelectionTypography,
-} from '../src/utils/textHelpers';
+} from '../src/utils/cjkTypographyFormatter';
 import {
   buildCommandItems,
   filterCommands,
@@ -16,9 +18,9 @@ import {
 } from '../src/components/commandPalette/commandRegistry';
 import {
   DEFAULT_EDITOR_PREFS,
-  CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
 } from '../src/components/settings/defaultPrefs';
+import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
 import { buildSmartEditingItems } from '../src/components/settings/domains/smartEditing';
 
@@ -306,7 +308,7 @@ describe('CJK Typography Formatter: Selection Formatting & Cursor Mapping', () =
 });
 
 describe('CJK Typography Formatter: Integration Contracts', () => {
-  it('registers command palette entries searchable by 排版 / 盘古 / 格式化 and reports toast feedback', () => {
+  it('registers command palette entries searchable by 排版 / 盘古 / 格式化 and reports toast feedback', async () => {
     const toasts: string[] = [];
     let docFormatCalls = 0;
     let selFormatCalls = 0;
@@ -426,15 +428,15 @@ describe('CJK Typography Formatter: Integration Contracts', () => {
 
     const docCmd = commands.find((c) => c.id === 'format-document-typography');
     assert.ok(docCmd);
-    docCmd.run();
-    docCmd.run();
+    await docCmd.run();
+    await docCmd.run();
     assert.equal(docFormatCalls, 2);
     assert.equal(toasts[0], '已整理 3 处排版（按 Ctrl+Z 撤销）');
     assert.equal(toasts[1], '当前文档排版整齐，无需调整');
 
     const selCmd = commands.find((c) => c.id === 'format-selection-typography');
     assert.ok(selCmd, 'Non-empty selection should expose format-selection-typography');
-    selCmd.run();
+    await selCmd.run();
     assert.equal(selFormatCalls, 1);
     assert.equal(toasts[2], '已整理选区 2 处排版（按 Ctrl+Z 撤销）');
   });

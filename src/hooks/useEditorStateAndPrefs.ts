@@ -22,12 +22,7 @@ import {
   parseQuoteBlockStylePref,
   parseTableVisualStylePref,
 } from '../utils/prefValidation';
-import {
-  CARD_PREF_MAPPING,
-  createDefaultEditorPrefs,
-  isResettableCardId,
-  RESETTABLE_CARD_IDS,
-} from '../components/settings/defaultPrefs';
+import { createDefaultEditorPrefs } from '../components/settings/defaultPrefs';
 import type {
   FileNode, OpenFileTab, FontStyleId, ColorPresetId, AnimPresetId,
   PageTransitionStyleId, MdCollapseStyleId, KeySoundProfileId, TableVisualStyleId,
@@ -713,13 +708,19 @@ export function useEditorStateAndPrefs() {
     [handleThemeModeChange, updatePref]
   );
 
-  const resetCardPrefs = useCallback((cardId: string) => {
+  const resetCardPrefs = useCallback(async (cardId: string) => {
+    const { CARD_PREF_MAPPING, isResettableCardId } = await import(
+      '../components/settings/cardPrefMapping'
+    );
     if (!isResettableCardId(cardId)) return;
     applyPrefResetRefs(CARD_PREF_MAPPING[cardId]);
     if (cardId === 'card:experimental-lab') coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
   }, [applyPrefResetRefs]);
 
-  const resetAllPrefs = useCallback(() => {
+  const resetAllPrefs = useCallback(async () => {
+    const { CARD_PREF_MAPPING, RESETTABLE_CARD_IDS } = await import(
+      '../components/settings/cardPrefMapping'
+    );
     applyPrefResetRefs(RESETTABLE_CARD_IDS.flatMap((cardId) => CARD_PREF_MAPPING[cardId]));
     coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
   }, [applyPrefResetRefs]);

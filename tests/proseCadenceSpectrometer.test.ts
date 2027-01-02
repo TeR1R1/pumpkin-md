@@ -17,9 +17,9 @@ import {
   type ProseCadenceSpectrometerProps,
 } from '../src/components/ProseCadenceSpectrometer';
 import {
-  CARD_PREF_MAPPING,
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
+import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
 import type { ColorPresetId } from '../src/types/editor';
 
 const REPO_ROOT = process.cwd();

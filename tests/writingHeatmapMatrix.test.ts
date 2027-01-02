@@ -44,9 +44,9 @@ import {
 } from '../src/components/WritingHeatmapMatrix';
 import { resolveDailyNoteTarget } from '../src/utils/dailyNoteHelpers';
 import {
-  CARD_PREF_MAPPING,
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
+import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
 import { dispatchGlobalKeyDown } from '../src/hooks/useGlobalShortcuts';
 import type { ColorPresetId } from '../src/types/editor';
 
