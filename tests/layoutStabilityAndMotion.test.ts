@@ -810,15 +810,19 @@ test('平滑展开胶囊原语 SmoothExpandablePill、退场值保留 useRetaine
 
 test('全仓补全浮层弹簧定位、共享 layoutId 高亮滑块与 7 处浮层 reducedMotion 统一门控', () => {
   // 1. SlashCommandMenu 与 WikilinkSuggestMenu：弹簧定位 + 独立命名空间 layoutId + reducedMotion 门控
-  const slashSrc = readSource('src/components/SlashAndLineHelperPopovers.tsx');
+  const slashSrc = readSource('src/components/editorPopovers/SlashCommandMenu.tsx');
   assert.match(slashSrc, /useMotionConfig\(\)/);
   assert.match(slashSrc, /layoutId="slashCommandActiveRow"/);
-  assert.match(slashSrc, /layoutId="wikilinkSuggestActiveRow"/);
   assert.match(slashSrc, /data-slash-active-pill="static"/);
-  assert.match(slashSrc, /data-wikilink-active-pill="static"/);
   assert.match(slashSrc, /left:\s*0,\s*top:\s*0,/);
   assert.doesNotMatch(slashSrc, /left:\s*`\$\{slashMenuState\.x\}px`/);
-  assert.doesNotMatch(slashSrc, /left:\s*`\$\{wikilinkMenuState\.x\}px`/);
+
+  const wikilinkSrc = readSource('src/components/editorPopovers/WikilinkSuggestMenu.tsx');
+  assert.match(wikilinkSrc, /useMotionConfig\(\)/);
+  assert.match(wikilinkSrc, /layoutId="wikilinkSuggestActiveRow"/);
+  assert.match(wikilinkSrc, /data-wikilink-active-pill="static"/);
+  assert.match(wikilinkSrc, /left:\s*0,\s*top:\s*0,/);
+  assert.doesNotMatch(wikilinkSrc, /left:\s*`\$\{wikilinkMenuState\.x\}px`/);
 
   // 2. TagAggregationPopover：独立 layoutId 标签胶囊 + 顶部标题计数 SmoothSwap + reducedMotion 门控
   const tagSrc = readSource('src/components/TagAggregationPopover.tsx');

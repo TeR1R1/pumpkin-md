@@ -475,7 +475,11 @@ describe('补全键盘导航、浮层互斥、持久化设置与视觉设计规�
   it('新增与改造组件严守 >= 11px 字号红线并正常通过 SSR 渲染', () => {
     const filesToCheck = [
       'src/components/TagAggregationPopover.tsx',
-      'src/components/SlashAndLineHelperPopovers.tsx',
+      'src/components/editorPopovers/SlashCommandMenu.tsx',
+      'src/components/editorPopovers/WikilinkSuggestMenu.tsx',
+      'src/components/editorPopovers/TagSuggestMenu.tsx',
+      'src/components/editorPopovers/MissingWikilinkPromptPill.tsx',
+      'src/components/editorPopovers/LineHelperChip.tsx',
       'src/components/commandPalette/TagsResultList.tsx',
       'src/components/CommandPalette.tsx',
     ];

@@ -210,7 +210,7 @@ describe('1. 全局 Toast 倒计时暂停/恢复、实时状态播报与动作�
 
 describe('2. 缺失双链提示条接入浮层栈与键盘闭环', () => {
   it('MissingWikilinkPromptPill 注册至 useOverlayLayer 并提供状态播报与 Alt+Enter 快捷建档', () => {
-    const src = readSrc('src/components/SlashAndLineHelperPopovers.tsx');
+    const src = readSrc('src/components/editorPopovers/MissingWikilinkPromptPill.tsx');
     const pillSection = src.slice(src.indexOf('export const MissingWikilinkPromptPill'));
     assert.match(
       pillSection,

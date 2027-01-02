@@ -714,20 +714,26 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
     }
 
     // 5. 源码静态守卫：防止再次引入 --text-muted 透明叠加或浅色选中态降透明写法
-    const slashSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/SlashAndLineHelperPopovers.tsx'),
-      'utf-8'
-    );
-    assert.doesNotMatch(
-      slashSrc,
-      /text-\[#(?:0B57D0|A8C7FA)\]\/(?:80|90)\b/,
-      'SlashAndLineHelperPopovers.tsx must not attenuate selected text with /80 or /90'
-    );
-    assert.doesNotMatch(
-      slashSrc,
-      /tabular-nums\s+opacity-75/,
-      'SlashAndLineHelperPopovers.tsx must not apply opacity-75 to recentCount badge'
-    );
+    const editorPopoverFiles = [
+      'src/components/editorPopovers/SlashCommandMenu.tsx',
+      'src/components/editorPopovers/WikilinkSuggestMenu.tsx',
+      'src/components/editorPopovers/TagSuggestMenu.tsx',
+      'src/components/editorPopovers/MissingWikilinkPromptPill.tsx',
+      'src/components/editorPopovers/LineHelperChip.tsx',
+    ];
+    for (const relPath of editorPopoverFiles) {
+      const popoverSrc = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+      assert.doesNotMatch(
+        popoverSrc,
+        /text-\[#(?:0B57D0|A8C7FA)\]\/(?:80|90)\b/,
+        `${relPath} must not attenuate selected text with /80 or /90`
+      );
+      assert.doesNotMatch(
+        popoverSrc,
+        /tabular-nums\s+opacity-75/,
+        `${relPath} must not apply opacity-75 to recentCount badge`
+      );
+    }
 
     const todosSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/commandPalette/TodosResultList.tsx'),

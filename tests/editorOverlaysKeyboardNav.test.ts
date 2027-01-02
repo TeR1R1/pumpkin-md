@@ -569,7 +569,7 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     for (const file of [
       'src/components/SelectionToolbar.tsx',
       'src/components/TableFloatingToolbar.tsx',
-      'src/components/SlashAndLineHelperPopovers.tsx',
+      'src/components/editorPopovers/LineHelperChip.tsx',
     ]) {
       const src = readSrc(file);
       assert.match(src, /role="toolbar"/, `${file} must declare role="toolbar"`);
@@ -586,13 +586,16 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
   });
 
   it('wires listbox semantics and scrollIntoView on completion menus and editor proxy textarea', () => {
-    const popovers = readSrc('src/components/SlashAndLineHelperPopovers.tsx');
-    assert.match(popovers, /id="slash-command-listbox"/);
-    assert.match(popovers, /id="wikilink-suggest-listbox"/);
-    assert.match(popovers, /role="listbox"/);
-    assert.match(popovers, /role="option"/);
-    assert.match(popovers, /aria-selected=/);
-    assert.match(popovers, /scrollIntoView\?\.\(\{\s*block:\s*'nearest'\s*\}\)/);
+    const slashMenu = readSrc('src/components/editorPopovers/SlashCommandMenu.tsx');
+    const wikilinkMenu = readSrc('src/components/editorPopovers/WikilinkSuggestMenu.tsx');
+    assert.match(slashMenu, /id="slash-command-listbox"/);
+    assert.match(wikilinkMenu, /id="wikilink-suggest-listbox"/);
+    for (const menuSrc of [slashMenu, wikilinkMenu]) {
+      assert.match(menuSrc, /role="listbox"/);
+      assert.match(menuSrc, /role="option"/);
+      assert.match(menuSrc, /aria-selected=/);
+      assert.match(menuSrc, /scrollIntoView\?\.\(\{\s*block:\s*'nearest'\s*\}\)/);
+    }
 
     const canvas = readSrc('src/components/DualLayerCanvas.tsx');
     assert.match(canvas, /aria-activedescendant=/);
