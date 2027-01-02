@@ -413,7 +413,7 @@ describe('渲染隔离、架构不变量与设置/快捷键接线', () => {
 
     // 严禁在顶栏或底栏增加常驻按钮
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(topBarSrc, /soundscape|Soundscape/i);
     assert.doesNotMatch(statusBarSrc, /soundscape|Soundscape/i);
 

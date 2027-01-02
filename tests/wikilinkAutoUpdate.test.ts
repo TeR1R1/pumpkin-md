@@ -1156,7 +1156,7 @@ describe('设置开关、跨标签页同步与无阻断 Toast 交互守卫', () 
     assert.match(fileTreeSrc, /label:\s*'撤销'/);
     assert.doesNotMatch(fileTreeSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
 
-    const toastSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const toastSrc = readSrc('src/components/FloatingToast.tsx');
     assert.match(toastSrc, /data-testid="floating-toast-action"/);
     assert.match(toastSrc, /retainedToastAction\.label/);
   });

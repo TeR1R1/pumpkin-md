@@ -298,7 +298,7 @@ describe('Optical Wikilink Astrolabe: non-persistent & lazy chunk guardrails', (
     assert.match(registrySrc, /setAstrolabeShowcaseOpen\(false\)/);
 
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(topBarSrc, /astrolabe/i);
     assert.doesNotMatch(statusSrc, /status-summon-astrolabe/);
     assert.doesNotMatch(statusSrc, /WikilinkAstrolabe/);

@@ -514,17 +514,18 @@ describe('单条/批量转双链与撤销闭环', () => {
 
 describe('右侧大纲浮层与状态切片集成约束', () => {
   it('canShowOutlineRail 纳入 unlinkedMentions，区块默认折叠并复用 SmoothCollapse 与语义变量', () => {
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
+    const mentionsSrc = readSrc('src/components/outline/OutlineUnlinkedMentions.tsx');
     assert.match(
       outlineSrc,
       /\(headings\.length > 0 \|\| backlinks\.length > 0 \|\| unlinkedMentions\.length > 0\)/
     );
-    assert.match(outlineSrc, /useState\(false\)/);
-    assert.match(outlineSrc, /data-testid="outline-unlinked-mentions-section"/);
-    assert.match(outlineSrc, /data-testid="outline-unlinked-mentions-toggle"/);
-    assert.match(outlineSrc, /data-testid="outline-link-all-mentions-btn"/);
-    assert.match(outlineSrc, /data-testid="outline-link-mention-btn"/);
-    assert.match(outlineSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
+    assert.match(mentionsSrc, /useState\(false\)/);
+    assert.match(mentionsSrc, /data-testid="outline-unlinked-mentions-section"/);
+    assert.match(mentionsSrc, /data-testid="outline-unlinked-mentions-toggle"/);
+    assert.match(mentionsSrc, /data-testid="outline-link-all-mentions-btn"/);
+    assert.match(mentionsSrc, /data-testid="outline-link-mention-btn"/);
+    assert.match(mentionsSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
 
     const slicesSrc = readSrc('src/hooks/useAppSlices.ts');
     assert.match(slicesSrc, /unlinkedMentions: hubAnalysis\.unlinkedMentions/);

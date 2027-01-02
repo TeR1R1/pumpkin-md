@@ -643,7 +643,7 @@ describe('版本历史入口收口与懒加载拆包静态守卫', () => {
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
     assert.doesNotMatch(topBarSrc, /openVersionHistory|VersionHistory/);
 
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(statusBarSrc, /openVersionHistory|VersionHistory/);
   });
 

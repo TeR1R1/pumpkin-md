@@ -307,9 +307,9 @@ describe('首屏解耦与按域懒加载源码不变量校验', () => {
     assert.doesNotMatch(dualLayerSrc, /^import\s+.*from\s+['"]\.\/RichMediaBlocks['"]/m);
     assert.match(dualLayerSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/RichMediaBlocks['"]\)/);
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    assert.doesNotMatch(outlineSrc, /^import\s+.*from\s+['"]\.\/FocusPrismTimer['"]/m);
-    assert.match(outlineSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/FocusPrismTimer['"]\)/);
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    assert.doesNotMatch(statusBarSrc, /^import\s+.*from\s+['"]\.\.?\/FocusPrismTimer['"]/m);
+    assert.match(statusBarSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\.\/FocusPrismTimer['"]\)/);
   });
 
   it('入口链路不再静态依赖重型 focusPrismHelpers / focusAndGoalHelpers，设置注册表按域动态加载', () => {

@@ -185,8 +185,9 @@ describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
     );
   });
 
-  it('OutlineAndStatusBar 通过外部轻量 store 驱动 FloatingToast GPU 避让且不提升状态至 App.tsx', () => {
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+  it('StatusBarMetadata 通过外部轻量 store 驱动 FloatingToast GPU 避让且不提升状态至 App.tsx', () => {
+    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    const toastSrc = readSrc('src/components/FloatingToast.tsx');
     const appSrc = readSrc('src/App.tsx');
 
     // 状态不提升至 App.tsx，避免悬停统计浮层时触发主编辑器重渲染
@@ -196,9 +197,7 @@ describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
     assert.match(statusSrc, /bg-transparent text-\[var\(--text-muted\)\]/);
 
     // FloatingToast 订阅外部避让 store 并使用 GPU y 属性与 reducedMotion 降级
-    const toastMatch = statusSrc.match(/export const FloatingToast =[\s\S]*$/);
-    assert.ok(toastMatch, '未找到 FloatingToast 组件');
-    const toastSrc = toastMatch[0];
+    assert.match(toastSrc, /export const FloatingToast =/);
     assert.match(toastSrc, /useStatusBarPopoverState\(\)/);
     assert.match(toastSrc, /computeToastAvoidanceShiftPx\(/);
     assert.match(toastSrc, /animate=\{\{\s*opacity:\s*1,\s*y:\s*avoidanceOffsetY,\s*scale:\s*1\s*\}\}/);
@@ -335,11 +334,12 @@ describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
     assert.match(slicesSrc, /editorState\.lightboxImage/);
     assert.match(slicesSrc, /workspaceSync\.cloudSync\.conflictModalOpen/);
 
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    assert.match(statusSrc, /computeOutlineRailSplitLayout\(/);
-    assert.match(statusSrc, /computeFloatingToastSplitLayout\(/);
-    assert.match(statusSrc, /!hasActiveModal/);
-    assert.match(statusSrc, /data-testid="outline-rail"/);
-    assert.match(statusSrc, /data-toast-split-anchored=\{expSplitView \? 'true' : 'false'\}/);
+    const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
+    const toastSrc = readSrc('src/components/FloatingToast.tsx');
+    assert.match(outlineSrc, /computeOutlineRailSplitLayout\(/);
+    assert.match(toastSrc, /computeFloatingToastSplitLayout\(/);
+    assert.match(outlineSrc, /!hasActiveModal/);
+    assert.match(outlineSrc, /data-testid="outline-rail"/);
+    assert.match(toastSrc, /data-toast-split-anchored=\{expSplitView \? 'true' : 'false'\}/);
   });
 });

@@ -384,7 +384,7 @@ describe('实验开关、按需拆包、快捷键与非常驻底线', () => {
     assert.match(wrapperSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/optical\/WritingHeatmapMatrixDialog['"]\)/);
 
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(topBarSrc, /WritingHeatmap|writingHeatmap/);
     assert.doesNotMatch(statusBarSrc, /WritingHeatmap|writingHeatmap/);
 

@@ -271,14 +271,8 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
   });
 
   it('prevents StatusBarMetadata from regressing to low-opacity dimmed text', () => {
-    const statusBarPath = path.resolve(process.cwd(), 'src/components/OutlineAndStatusBar.tsx');
-    const source = fs.readFileSync(statusBarPath, 'utf-8');
-    const statusBarMatch = source.match(
-      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
-    );
-    assert.ok(statusBarMatch, 'Could not locate StatusBarMetadata component');
-
-    const statusBarSource = statusBarMatch[0];
+    const statusBarPath = path.resolve(process.cwd(), 'src/components/statusBar/StatusBarMetadata.tsx');
+    const statusBarSource = fs.readFileSync(statusBarPath, 'utf-8');
     assert.doesNotMatch(
       statusBarSource,
       /\bopacity-(?:35|40|45|50|55)\b/,
@@ -507,7 +501,13 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       'src/components/DualLayerCanvas.tsx',
       'src/index.css',
       'src/components/CloudSyncConflictModal.tsx',
-      'src/components/OutlineAndStatusBar.tsx',
+      'src/components/outline/OutlineRailView.tsx',
+      'src/components/outline/OutlineBacklinksSection.tsx',
+      'src/components/outline/OutlineUnlinkedMentions.tsx',
+      'src/components/statusBar/StatusBarMetadata.tsx',
+      'src/components/statusBar/StatusBarFocusPrismButton.tsx',
+      'src/components/statusBar/StatusBarCursorLeaves.tsx',
+      'src/components/FloatingToast.tsx',
       'src/utils/semanticHighlightRenderer.tsx',
       'src/utils/readableMarkdownRenderer.tsx',
       'src/components/settings/MaximizedSettingsView.tsx',
@@ -543,12 +543,14 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
     );
     assert.doesNotMatch(dualCanvasSrc, /darkMode\s*\?\s*'text-\[#444746\]'\s*:\s*'text-\[#C4C7C5\]'/);
 
-    const outlineSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/OutlineAndStatusBar.tsx'),
-      'utf-8'
-    );
-    assert.doesNotMatch(outlineSrc, /bg-\[#8E918F\]\/75/);
-    assert.doesNotMatch(outlineSrc, /darkMode\s*\?\s*'text-\[#5F6368\]'\s*:\s*'text-\[#9AA0A6\]'/);
+    for (const splitPath of [
+      'src/components/outline/OutlineRailView.tsx',
+      'src/components/statusBar/StatusBarMetadata.tsx',
+    ]) {
+      const splitSrc = fs.readFileSync(path.resolve(process.cwd(), splitPath), 'utf-8');
+      assert.doesNotMatch(splitSrc, /bg-\[#8E918F\]\/75/);
+      assert.doesNotMatch(splitSrc, /darkMode\s*\?\s*'text-\[#5F6368\]'\s*:\s*'text-\[#9AA0A6\]'/);
+    }
 
     for (const rendererPath of [
       'src/utils/semanticHighlightRenderer.tsx',

@@ -299,7 +299,7 @@ describe('OpticalSlideProjector — 闭合零开销短路、偏好校验与无�
     assert.match(shortcutsModalSrc, /光学幻灯片放映器/);
 
     // 确认状态栏与顶栏没有新增常驻放映按钮
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(statusSrc, /OpticalSlideProjector/);
   });
 

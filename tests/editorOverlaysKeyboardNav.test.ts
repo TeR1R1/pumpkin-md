@@ -602,9 +602,10 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
   });
 
   it('wires outline keyboard focus expansion, DOM order, roving tabindex, status bar Esc stack, and split sidebar ARIA semantics', () => {
-    const outline = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outline = readSrc('src/components/outline/OutlineRailView.tsx');
+    const statusBar = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.match(outline, /id:\s*'outline-rail-focus'/);
-    assert.match(outline, /id:\s*'status-bar-details-popover'/);
+    assert.match(statusBar, /id:\s*'status-bar-details-popover'/);
     assert.match(outline, /'activeOutlineRailTick'/);
     assert.match(outline, /'activeOutlineHeadingPill'/);
     assert.match(outline, /shadow-\[var\(--shadow-surface-drag\)\]/);
@@ -623,15 +624,15 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.ok(ticksIdx > 0 && outlinePopoverIdx > ticksIdx, 'outline-rail-ticks must precede outline-rail-popover in DOM');
 
     // Status bar DOM order: status-bar-details-popover must follow word-count and secondary triggers
-    const wordCountIdx = outline.indexOf('data-testid="status-word-count"');
-    const secondaryIdx = outline.indexOf('data-testid="status-secondary-details"');
-    const statusPopoverIdx = outline.indexOf('data-testid="status-bar-details-popover"');
+    const wordCountIdx = statusBar.indexOf('data-testid="status-word-count"');
+    const secondaryIdx = statusBar.indexOf('data-testid="status-secondary-details"');
+    const statusPopoverIdx = statusBar.indexOf('data-testid="status-bar-details-popover"');
     assert.ok(
       wordCountIdx > 0 && secondaryIdx > wordCountIdx && statusPopoverIdx > secondaryIdx,
       'status-bar-details-popover must appear after status-word-count and status-secondary-details in DOM'
     );
     assert.doesNotMatch(
-      outline,
+      statusBar,
       /window\.addEventListener\('keydown',\s*onKeyDown\)/,
       'StatusBarMetadata must not attach raw window keydown listener for Escape'
     );
@@ -732,47 +733,48 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.equal(resolvePostRemovalFocusIndex(-1, 3), 0);
   });
 
-  it('OutlineAndStatusBar keeps unpinned outline open via aria-disabled, wires aria-controls, and migrates focus after mention linking', () => {
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+  it('OutlineRailView & OutlineUnlinkedMentions keep unpinned outline open via aria-disabled, wire aria-controls, and migrate focus after mention linking', () => {
+    const outlineRailSrc = readSrc('src/components/outline/OutlineRailView.tsx');
+    const mentionsSrc = readSrc('src/components/outline/OutlineUnlinkedMentions.tsx');
 
     // 折叠开关与列表容器通过稳定 id + aria-controls 建立语义关联
-    assert.match(outlineSrc, /OUTLINE_UNLINKED_MENTIONS_LIST_ID\s*=\s*'outline-unlinked-mentions-list'/);
+    assert.match(mentionsSrc, /OUTLINE_UNLINKED_MENTIONS_LIST_ID\s*=\s*'outline-unlinked-mentions-list'/);
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /data-testid="outline-unlinked-mentions-toggle"[\s\S]{0,160}aria-controls=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}/
     );
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /id=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}[\s\S]{0,120}data-testid="outline-unlinked-mentions-list"/
     );
 
     // 全部链接与单条链接按钮改用 aria-disabled 保活焦点，不再绑定原生 disabled={linkingMentions}
-    assert.doesNotMatch(outlineSrc, /(?<!aria-)disabled=\{linkingMentions\}/);
+    assert.doesNotMatch(mentionsSrc, /(?<!aria-)disabled=\{linkingMentions\}/);
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /data-testid="outline-link-all-mentions-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
     );
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /data-testid="outline-link-all-mentions-btn"[\s\S]{0,420}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
     );
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
     );
     assert.match(
-      outlineSrc,
+      mentionsSrc,
       /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,800}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
     );
 
     // 异步转双链防重入守卫、onBlur 保活与 rAF 焦点迁移
-    assert.match(outlineSrc, /if\s*\(!nextTarget\s*&&\s*linkingMentionsRef\.current\)/);
-    assert.match(outlineSrc, /schedulePostMentionLinkFocus\('single',\s*itemIdx\)/);
-    assert.match(outlineSrc, /schedulePostMentionLinkFocus\('all',\s*0\)/);
-    assert.match(outlineSrc, /window\.requestAnimationFrame\(\(\) => \{[\s\S]{0,900}resolvePostRemovalFocusIndex\(/);
-    assert.match(outlineSrc, /focusOutlinePopoverTarget\(railContainerRef\.current\)/);
-    assert.match(outlineSrc, /<SmoothCollapse open=\{unlinkedMentions\.length > 0\}>/);
-    assert.match(outlineSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
+    assert.match(outlineRailSrc, /if\s*\(!nextTarget\s*&&\s*linkingMentionsRef\.current\)/);
+    assert.match(mentionsSrc, /schedulePostMentionLinkFocus\('single',\s*itemIdx\)/);
+    assert.match(mentionsSrc, /schedulePostMentionLinkFocus\('all',\s*0\)/);
+    assert.match(mentionsSrc, /window\.requestAnimationFrame\(\(\) => \{[\s\S]{0,900}resolvePostRemovalFocusIndex\(/);
+    assert.match(mentionsSrc, /focusOutlinePopoverTarget\(railContainerRef\.current\)/);
+    assert.match(mentionsSrc, /<SmoothCollapse open=\{unlinkedMentions\.length > 0\}>/);
+    assert.match(mentionsSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
   });
 
   it('FootnotePreviewCard and WikilinkPreviewCard remove bare outline-none and wire focus-ring-surface on tabIndex={-1} containers', () => {

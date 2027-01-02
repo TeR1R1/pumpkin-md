@@ -187,7 +187,7 @@ describe('光学写作韵律仪 8 套主题配色与架构不变量', () => {
     const svgSrc = readSrc('src/components/optical/ProseCadenceSpectrometerSvg.tsx');
     const appSrc = readSrc('src/App.tsx');
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
     const highlightHookSrc = readSrc('src/hooks/useLiveSemanticHighlight.ts');
 
