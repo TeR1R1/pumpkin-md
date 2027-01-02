@@ -6,6 +6,7 @@ import {
   type HeadingSectionRange,
 } from '../utils/headingFoldHelpers';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
   listCachedDocsAsync,
@@ -520,7 +521,7 @@ export function useDocumentMetricsAndBacklinks({
               return typeof res.content === 'string'
                 ? {
                     path: filePath,
-                    content: res.content,
+                    content: normalizeDocumentContent(res.content),
                     mtimeMs: typeof res.mtimeMs === 'number' ? res.mtimeMs : Date.now(),
                   }
                 : null;

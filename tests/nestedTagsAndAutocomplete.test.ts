@@ -119,6 +119,90 @@ describe('嵌套标签解析、归一化与跨模块正则一致性', () => {
     );
   });
 
+  it('在 CRLF、纯 CR 与混合换行符文档中，反引号与波浪线代码块后的标签索引和行内围栏判定与 LF 完全一致', () => {
+    const rawLines = [
+      '---',
+      'title: Windows 文档',
+      'tags: [项目/前端/规范]',
+      '---',
+      '# 标题',
+      '前言 #项目/规划',
+      '```ts',
+      'const ignored1 = "#代码/反引号内不提取";',
+      '```',
+      '反引号代码块后 #项目/前端/实现',
+      '~~~python',
+      'ignored2 = "#代码/波浪线内不提取"',
+      '~~~   ',
+      '波浪线代码块后 #项目/后端/接口 与 #工程/测试',
+    ];
+
+    const lfDoc = rawLines.join('\n');
+    const crlfDoc = rawLines.join('\r\n');
+    const crDoc = rawLines.join('\r');
+    const mixedDoc =
+      rawLines.slice(0, 7).join('\r\n') +
+      '\n' +
+      rawLines.slice(7, 11).join('\r\n') +
+      '\r' +
+      rawLines.slice(11).join('\n');
+
+    const expected = extractTagsFromContent(lfDoc);
+    assert.deepEqual(
+      expected.map((o) => ({ tag: o.tag, line: o.line, source: o.source })),
+      [
+        { tag: '#项目/前端/规范', line: 3, source: 'frontmatter' },
+        { tag: '#项目/规划', line: 6, source: 'inline' },
+        { tag: '#项目/前端/实现', line: 10, source: 'inline' },
+        { tag: '#项目/后端/接口', line: 14, source: 'inline' },
+        { tag: '#工程/测试', line: 14, source: 'inline' },
+      ]
+    );
+
+    assert.deepEqual(extractTagsFromContent(crlfDoc), expected);
+    assert.deepEqual(extractTagsFromContent(crDoc), expected);
+    assert.deepEqual(extractTagsFromContent(mixedDoc), expected);
+
+    // 直接传入带尾部 \r 的行数组（模拟历史未归一化缓存或直接 split('\n') 调用方）
+    const linesWithTrailingCr = crlfDoc.split('\n');
+    assert.deepEqual(extractDocumentTagOccurrences(linesWithTrailingCr), expected);
+
+    // 校验 isLineInsideCodeFence 在 LF 与带尾部 \r 行数组下完全一致
+    for (let i = 0; i < rawLines.length; i++) {
+      assert.equal(
+        isLineInsideCodeFence(linesWithTrailingCr, i),
+        isLineInsideCodeFence(rawLines, i),
+        `第 ${i} 行 isLineInsideCodeFence 应与 LF 一致`
+      );
+    }
+    assert.equal(isLineInsideCodeFence(linesWithTrailingCr, 7), true);
+    assert.equal(isLineInsideCodeFence(linesWithTrailingCr, 9), false);
+    assert.equal(isLineInsideCodeFence(linesWithTrailingCr, 11), true);
+    assert.equal(isLineInsideCodeFence(linesWithTrailingCr, 13), false);
+
+    // 闭合围栏后若附带非空白文本（即使末尾有 \r），仍必须拒绝闭合
+    const invalidCloseLines = [
+      '正文 #合法/前置\r',
+      '```ts\r',
+      'const a = "#忽略/块内";\r',
+      '```not-a-closing-fence\r',
+      '仍在块内 #忽略/未闭合\r',
+      '``` \t\r',
+      '真正闭合后 #合法/后置\r',
+    ];
+    assert.equal(isLineInsideCodeFence(invalidCloseLines, 4), true);
+    assert.equal(isLineInsideCodeFence(invalidCloseLines, 6), false);
+    assert.deepEqual(
+      extractDocumentTagOccurrences(invalidCloseLines).map((o) => o.tag),
+      ['#合法/前置', '#合法/后置']
+    );
+
+    // 守卫：后台语料懒读链路必须通过 normalizeDocumentContent 归一化换行符
+    const metricsHookSrc = readSrc('src/hooks/useDocumentMetricsAndBacklinks.ts');
+    assert.match(metricsHookSrc, /import\s+\{\s*normalizeDocumentContent\s*\}\s+from\s+'\.\.\/utils\/markdownGrammar'/);
+    assert.match(metricsHookSrc, /content:\s*normalizeDocumentContent\(res\.content\)/);
+  });
+
   it('在 markdownGrammar、richBlockHelpers 与 todoHelpers 之间保持嵌套标签一致', () => {
     const sample = '实现 #项目/前端/动效 与 @TeRiRi 以及 #工作/待办';
 

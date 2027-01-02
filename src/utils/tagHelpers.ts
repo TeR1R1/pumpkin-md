@@ -257,7 +257,12 @@ function isClosingFence(line: string, fenceChar: '`' | '~', minLen: number): boo
     idx++;
   }
   if (count < minLen) return false;
-  while (idx < len && (line.charCodeAt(idx) === 32 || line.charCodeAt(idx) === 9)) {
+  while (
+    idx < len &&
+    (line.charCodeAt(idx) === 32 ||
+      line.charCodeAt(idx) === 9 ||
+      line.charCodeAt(idx) === 13)
+  ) {
     idx++;
   }
   return idx === len;
@@ -367,7 +372,7 @@ export function extractDocumentTagOccurrences(
 
 export function extractTagsFromContent(content: string): DocumentTagOccurrence[] {
   if (!content) return [];
-  const lines = content.split('\n');
+  const lines = content.split(/\r\n|\r|\n/);
   return extractDocumentTagOccurrences(lines);
 }
 
