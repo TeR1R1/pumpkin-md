@@ -44,6 +44,10 @@ import {
   type AmbientSoundscapeModule,
 } from '../src/utils/ambientSoundscapeLoader';
 import {
+  handleOpticalInstrumentShortcut,
+  type OpticalInstrumentsHandlerContext,
+} from '../src/hooks/globalShortcuts';
+import {
   createDefaultEditorPrefs,
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
@@ -420,9 +424,44 @@ describe('渲染隔离、架构不变量与设置/快捷键接线', () => {
     assert.doesNotMatch(statusBarSrc, /soundscape|Soundscape/i);
 
     // 快捷键与命令面板已注册
-    const shortcutsSrc = readSrc('src/hooks/useGlobalShortcuts.ts');
-    assert.match(shortcutsSrc, /key === 'a'/);
-    assert.match(shortcutsSrc, /soundscapeShowcaseOpen/);
+    const opticalShortcutsSrc = readSrc('src/hooks/globalShortcuts/opticalInstrumentsHandler.ts');
+    assert.match(opticalShortcutsSrc, /letter:\s*'a'/);
+    assert.match(opticalShortcutsSrc, /code:\s*'KeyA'/);
+    assert.match(opticalShortcutsSrc, /setSoundscapeShowcaseOpen/);
+
+    let soundscapeEnabled = false;
+    let soundscapeOpen = false;
+    let prevented = false;
+    const opticalCtx: OpticalInstrumentsHandlerContext = {
+      setCommandPaletteOpen: () => {},
+      setControlCenterOpen: () => {},
+      setExplorerPopoverOpen: () => {},
+      expSoundscapeResonator: soundscapeEnabled,
+      setExpSoundscapeResonator: (v) => {
+        soundscapeEnabled = typeof v === 'function' ? v(soundscapeEnabled) : v;
+      },
+      setSoundscapeShowcaseOpen: (v) => {
+        soundscapeOpen = typeof v === 'function' ? v(soundscapeOpen) : v;
+      },
+    };
+    const handled = handleOpticalInstrumentShortcut(
+      {
+        key: 'å',
+        code: 'KeyA',
+        ctrlKey: false,
+        metaKey: true,
+        altKey: true,
+        shiftKey: false,
+        preventDefault: () => {
+          prevented = true;
+        },
+      },
+      opticalCtx
+    );
+    assert.equal(handled, true);
+    assert.equal(prevented, true);
+    assert.equal(soundscapeEnabled, true);
+    assert.equal(soundscapeOpen, true);
 
     const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
     assert.match(registrySrc, /id:\s*'summon-soundscape-resonator'/);
