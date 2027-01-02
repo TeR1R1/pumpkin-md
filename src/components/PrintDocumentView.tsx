@@ -11,7 +11,7 @@ import { LIGHT_PALETTES } from '../theme/palettes';
 import { getPaletteCssVarStyle } from '../theme/paletteCssVars';
 import { getFontClass } from '../theme/fonts';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
-import { CODE_FENCE_LINE_REGEX, tokenizeInlineMarkdown } from '../utils/markdownGrammar';
+import { extractMathExpressionsFromLines } from '../utils/mathExtractHelpers';
 import { renderKatexFormula } from '../utils/katexLoader';
 import { extractMermaidFenceBlocks } from '../utils/richBlockHelpers';
 import { renderMermaidDiagram } from '../utils/mermaidLoader';
@@ -51,58 +51,6 @@ export interface PrintDocumentViewProps {
   onPrintComplete: () => void;
 }
 
-function collectMathForPrint(lines: string[]): Array<{ expr: string; displayMode: boolean }> {
-  const items: Array<{ expr: string; displayMode: boolean }> = [];
-  const seen = new Set<string>();
-  const add = (expr: string, displayMode: boolean) => {
-    const trimmed = expr.trim();
-    if (!trimmed) return;
-    const key = `${displayMode ? 'D' : 'I'}:${trimmed}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    items.push({ expr: trimmed, displayMode });
-  };
-
-  let i = 0;
-  while (i < lines.length) {
-    const trimmed = lines[i].trim();
-    if (CODE_FENCE_LINE_REGEX.test(trimmed)) {
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) i++;
-      i++;
-      continue;
-    }
-    if (trimmed === '$$') {
-      const mathLines: string[] = [];
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() !== '$$') {
-        mathLines.push(lines[j]);
-        j++;
-      }
-      if (j < lines.length && lines[j].trim() === '$$') {
-        add(mathLines.join('\n'), true);
-        i = j + 1;
-        continue;
-      }
-    } else if (/^\$\$(.+)\$\$$/.test(trimmed)) {
-      add(trimmed.slice(2, -2), true);
-      i++;
-      continue;
-    }
-    if (lines[i].includes('$')) {
-      for (const token of tokenizeInlineMarkdown(lines[i])) {
-        if (token.type === 'displayMath' && token.mathExpr) {
-          add(token.mathExpr, true);
-        } else if (token.type === 'inlineMath' && token.mathExpr) {
-          add(token.mathExpr, false);
-        }
-      }
-    }
-    i++;
-  }
-  return items;
-}
-
 function collectMermaidForPrint(lines: string[]): string[] {
   const blocks = extractMermaidFenceBlocks(lines);
   const seen = new Set<string>();
@@ -132,7 +80,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   onPrintComplete,
 }: PrintDocumentViewProps) {
   const lines = useMemo(() => job.content.split('\n'), [job.content]);
-  const mathItems = useMemo(() => collectMathForPrint(lines), [lines]);
+  const mathItems = useMemo(() => extractMathExpressionsFromLines(lines), [lines]);
   const mermaidItems = useMemo(
     () => (showMermaidDiagrams ? collectMermaidForPrint(lines) : []),
     [lines, showMermaidDiagrams]

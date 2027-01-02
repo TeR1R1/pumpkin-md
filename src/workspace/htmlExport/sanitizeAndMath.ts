@@ -1,8 +1,4 @@
 import {
-  CODE_FENCE_LINE_REGEX,
-  tokenizeInlineMarkdown,
-} from '../../utils/markdownGrammar';
-import {
   extractMermaidFenceBlocks,
   getUrlExtensionLabel,
   isSafeImageUrl,
@@ -15,11 +11,14 @@ import {
   type MermaidRenderResult,
 } from '../../utils/mermaidLoader';
 import { parseYamlFrontmatterBlock } from '../../utils/frontmatterAndFootnoteHelpers';
+import {
+  extractMathExpressions,
+  getMathCacheKey,
+  type MathFormulaItem,
+} from '../../utils/mathExtractHelpers';
 
-export interface MathFormulaItem {
-  expr: string;
-  displayMode: boolean;
-}
+export type { MathFormulaItem };
+export { extractMathExpressions, getMathCacheKey };
 
 const HTML_ESCAPE_MAP: Record<string, string> = {
   '&': '&amp;',
@@ -83,10 +82,6 @@ export function buildHtmlExportFilename(rawTitle: string, date = new Date()): st
   return `${cleaned}-${yyyy}-${mm}-${dd}.html`;
 }
 
-export function getMathCacheKey(expr: string, displayMode: boolean): string {
-  return `${displayMode ? 'D' : 'I'}:${expr.trim()}`;
-}
-
 export function getMermaidCacheKey(source: string): string {
   return source.trim();
 }
@@ -108,79 +103,6 @@ export function extractMermaidBlocks(content: string): string[] {
     uniqueSources.push(key);
   }
   return uniqueSources;
-}
-
-/**
- * Scans Markdown lines for display and inline math formulas while ignoring fenced code blocks
- * and inline code spans.
- */
-export function extractMathExpressions(content: string): MathFormulaItem[] {
-  const lines = content.split('\n');
-  const seen = new Set<string>();
-  const items: MathFormulaItem[] = [];
-
-  const pushUnique = (expr: string, displayMode: boolean) => {
-    const trimmed = expr.trim();
-    if (!trimmed) return;
-    const key = getMathCacheKey(trimmed, displayMode);
-    if (seen.has(key)) return;
-    seen.add(key);
-    items.push({ expr: trimmed, displayMode });
-  };
-
-  const frontmatter = parseYamlFrontmatterBlock(lines);
-  let i = frontmatter ? frontmatter.endLineIdx + 1 : 0;
-  while (i < lines.length) {
-    const trimmed = lines[i].trim();
-
-    // Skip fenced code blocks
-    if (CODE_FENCE_LINE_REGEX.test(trimmed)) {
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        i++;
-      }
-      i++;
-      continue;
-    }
-
-    // Multi-line $$ ... $$ block
-    if (trimmed === '$$') {
-      const mathLines: string[] = [];
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() !== '$$') {
-        mathLines.push(lines[j]);
-        j++;
-      }
-      if (j < lines.length && lines[j].trim() === '$$') {
-        pushUnique(mathLines.join('\n'), true);
-        i = j + 1;
-        continue;
-      }
-    }
-
-    // Single-line $$...$$ block
-    if (/^\$\$(.+)\$\$$/.test(trimmed)) {
-      pushUnique(trimmed.slice(2, -2), true);
-      i++;
-      continue;
-    }
-
-    // Inline math & inline display math tokens
-    if (lines[i].includes('$')) {
-      const tokens = tokenizeInlineMarkdown(lines[i]);
-      for (const token of tokens) {
-        if (token.type === 'displayMath' && token.mathExpr) {
-          pushUnique(token.mathExpr, true);
-        } else if (token.type === 'inlineMath' && token.mathExpr) {
-          pushUnique(token.mathExpr, false);
-        }
-      }
-    }
-
-    i++;
-  }
-
-  return items;
 }
 
 const OFFLINE_KATEX_CSS = `

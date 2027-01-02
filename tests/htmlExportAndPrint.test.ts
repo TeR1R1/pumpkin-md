@@ -10,6 +10,10 @@ import {
   sanitizeExportUrl,
   type StandaloneHtmlExportOptions,
 } from '../src/workspace/htmlExport';
+import {
+  extractMathExpressionsFromLines,
+  getMathCacheKey,
+} from '../src/utils/mathExtractHelpers';
 import { DARK_PALETTES, LIGHT_PALETTES } from '../src/theme/palettes';
 import { FONT_STYLE_PRESETS } from '../src/theme/fonts';
 import { CALLOUT_THEMES, type CalloutType } from '../src/utils/richBlockHelpers';
@@ -243,6 +247,91 @@ describe('Standalone HTML export engine & security', () => {
     assert.ok(mathRes.html.includes('.katex'), 'Expected inlined KaTeX CSS rules');
   });
 
+  it('skips YAML Frontmatter, tilde/nested/unclosed code fences, and escaped dollars consistently across print and HTML export', () => {
+    const md = [
+      '---',
+      'title: "$E = mc^2$ Frontmatter Title"',
+      'formula: "$$a^2 + b^2 = c^2$$"',
+      '---',
+      '价格为 \\$100 与 \\$200，不含公式；行内代码 `$z = 0$` 也不提取。',
+      '',
+      '~~~tex',
+      '$x_{tilde} = 1$',
+      '$$',
+      'y_{tilde} = 2',
+      '$$',
+      '~~~',
+      '',
+      '~~~~markdown',
+      '~~~',
+      '$nested_{tilde} = 3$',
+      '```',
+      '$$nested_{backtick} = 4$$',
+      '~~~~',
+      '',
+      '````markdown',
+      '```',
+      '$nested_{short_fence} = 5$',
+      '````',
+      '',
+      '正文行内公式：$a + b = c$ 与重复公式 $a + b = c$',
+      '',
+      '$$\\sum_{i=1}^n i = \\frac{n(n+1)}{2}$$',
+      '',
+      '$$',
+      '\\alpha + \\beta',
+      '= \\gamma',
+      '$$',
+    ].join('\n');
+
+    const expected = [
+      { expr: 'a + b = c', displayMode: false },
+      { expr: '\\sum_{i=1}^n i = \\frac{n(n+1)}{2}', displayMode: true },
+      { expr: '\\alpha + \\beta\n= \\gamma', displayMode: true },
+    ];
+
+    const fromContent = extractMathExpressions(md);
+    const fromLines = extractMathExpressionsFromLines(md.split('\n'));
+
+    assert.deepEqual(fromContent, expected);
+    assert.deepEqual(fromLines, expected);
+    assert.equal(getMathCacheKey(' a + b ', false), 'I:a + b');
+    assert.equal(getMathCacheKey(' a + b ', true), 'D:a + b');
+
+    // Unclosed tilde or backtick code fence must ignore all trailing lines until EOF
+    const unclosedTildeMd = [
+      '前置公式：$x = 1$',
+      '~~~python',
+      'price = "$y = 2$"',
+      '$$',
+      'z = 3',
+      '$$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedTildeMd), [
+      { expr: 'x = 1', displayMode: false },
+    ]);
+
+    const unclosedBacktickMd = [
+      '前置公式：$u = 1$',
+      '````ts',
+      '```',
+      '$v = 2$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedBacktickMd), [
+      { expr: 'u = 1', displayMode: false },
+    ]);
+
+    // Unclosed multi-line $$ block preserves original behavior (does not enqueue display block)
+    const unclosedDisplayMd = [
+      '$$',
+      'k = 1',
+      '普通文本含行内公式 $m = 2$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedDisplayMd), [
+      { expr: 'm = 2', displayMode: false },
+    ]);
+  });
+
   it('formats export filenames as 文档名-YYYY-MM-DD.html with illegal characters sanitized', () => {
     const fixedDate = new Date(2026, 11, 27);
     assert.equal(buildHtmlExportFilename('方案设计.md', fixedDate), '方案设计-2026-12-27.html');
@@ -404,5 +493,27 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
     const wsSrc = readSrc('src/hooks/useWorkspaceSync.ts');
     assert.doesNotMatch(appSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
     assert.doesNotMatch(wsSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
+  });
+
+  it('shares lightweight mathExtractHelpers across PrintDocumentView and htmlExport without breaking lazy boundaries or PR #245 print palette vars', () => {
+    const mathHelperSrc = readSrc('src/utils/mathExtractHelpers.ts');
+    const printViewSrc = readSrc('src/components/PrintDocumentView.tsx');
+    const sanitizeSrc = readSrc('src/workspace/htmlExport/sanitizeAndMath.ts');
+
+    // mathExtractHelpers must remain lightweight, pure, and free of explicit any / KaTeX / DOM / htmlExport deps
+    assert.doesNotMatch(mathHelperSrc, /:\s*any\b|\bas\s+any\b|<any>/);
+    assert.doesNotMatch(mathHelperSrc, /katex|mermaid|htmlExport|document\.|window\./);
+
+    // Both PrintDocumentView and sanitizeAndMath reuse mathExtractHelpers
+    assert.match(printViewSrc, /from\s+['"]\.\.\/utils\/mathExtractHelpers['"]/);
+    assert.match(printViewSrc, /extractMathExpressionsFromLines\(lines\)/);
+    assert.doesNotMatch(printViewSrc, /function\s+collectMathForPrint/);
+    assert.doesNotMatch(printViewSrc, /from\s+['"][^'"]*htmlExport/);
+
+    assert.match(sanitizeSrc, /from\s+['"]\.\.\/\.\.\/utils\/mathExtractHelpers['"]/);
+    assert.doesNotMatch(sanitizeSrc, /function\s+extractMathExpressions\s*\(/);
+
+    // Preserve PR #245 container palette CSS variable injection in PrintDocumentView
+    assert.match(printViewSrc, /getPaletteCssVarStyle\(printPalette\)/);
   });
 });
