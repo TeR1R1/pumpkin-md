@@ -759,7 +759,7 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
       'src/components/ShortcutsModal.tsx',
       'src/components/VersionHistoryDialog.tsx',
       'src/components/CloudSyncConflictModal.tsx',
-      'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/maximized/ResetAllPrefsModal.tsx',
     ];
 
     for (const file of dialogFiles) {

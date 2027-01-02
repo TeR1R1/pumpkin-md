@@ -156,7 +156,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(prefsSrc, /safeGetItem\('teriri_ui_heading_collapse_hint'\)[\s\S]*?'hover'\s*:\s*'always'/);
     assert.match(prefsSrc, /\['teriri_ui_heading_collapse_hint',\s*headingCollapseHintMode\]/);
 
-    const workspaceSettingsSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    const workspaceSettingsSrc = [
+      readSrc('src/components/settings/domains/workspace.tsx'),
+      readSrc('src/components/settings/domains/workspace/interfaceDisplayItems.tsx'),
+    ].join('\n');
     assert.match(workspaceSettingsSrc, /id:\s*'card:interface-display'/);
     assert.match(workspaceSettingsSrc, /title:\s*'界面与信息展示'/);
     assert.match(workspaceSettingsSrc, /id:\s*'item:topbar-cloud-sync'/);
@@ -328,7 +331,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
       '自定义状态栏按钮不应再停留在顶栏快捷浮层'
     );
 
-    const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const viewSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/useMaximizedSettingsScroll.ts'),
+    ].join('\n');
     assert.match(viewSrc, /props\.initialSettingsItemId/);
     assert.match(viewSrc, /handleJumpToSettingItem\(initialCat,\s*initialItemId\)/);
 
@@ -357,7 +363,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     const smartEditingSrc = readSrc('src/components/settings/domains/smartEditing.tsx');
     assert.match(smartEditingSrc, /id:\s*'item:table-toolbar'/);
 
-    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    const workspaceSrc = [
+      readSrc('src/components/settings/domains/workspace.tsx'),
+      readSrc('src/components/settings/domains/workspace/interfaceDisplayItems.tsx'),
+    ].join('\n');
     assert.match(workspaceSrc, /id:\s*'item:footnote-preview'/);
     assert.match(workspaceSrc, /id:\s*'item:rich-preview-dock'/);
     assert.match(workspaceSrc, /id:\s*'item:frontmatter-display'/);

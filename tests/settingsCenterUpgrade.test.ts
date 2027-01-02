@@ -190,7 +190,13 @@ describe('Settings Center: DEFAULT_EDITOR_PREFS & 100% reset coverage', () => {
     const registrySrc = readSrc('src/components/settings/useSettingsRegistry.tsx');
     assert.match(registrySrc, /statusBarMode:\s*workspace\.statusBarMode/);
 
-    const expSrc = readSrc('src/components/settings/domains/experimental.tsx');
+    const expSrc = [
+      readSrc('src/components/settings/domains/experimental.tsx'),
+      readSrc('src/components/settings/domains/experimental/motionAndNavigation.tsx'),
+      readSrc('src/components/settings/domains/experimental/proseAndAudio.tsx'),
+      readSrc('src/components/settings/domains/experimental/presentationAndExcerpt.tsx'),
+      readSrc('src/components/settings/domains/experimental/focusAndGoal.tsx'),
+    ].join('\n');
     assert.match(expSrc, /statusBarMode:\s*StatusBarMode/);
     assert.match(expSrc, /data-testid="word-goal-jump-statusbar-mode"/);
     assert.match(expSrc, /data-testid="focus-prism-jump-statusbar-mode"/);
@@ -385,7 +391,11 @@ describe('Settings Center: Item-level search matching & keyword highlighting', (
 
 describe('Settings Center: Architectural & design-system invariants', () => {
   it('uses deterministic CSS Grid column buckets without legacy columns-2 or space-y-4', () => {
-    const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const viewSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+      readSrc('src/components/settings/maximized/ResetAllPrefsModal.tsx'),
+    ].join('\n');
     assert.match(
       viewSrc,
       /grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start/
@@ -398,7 +408,12 @@ describe('Settings Center: Architectural & design-system invariants', () => {
 
   it('relocates item:dark-mode to appearance.tsx and removes it from workspace.tsx', () => {
     const appearanceSrc = readSrc('src/components/settings/domains/appearance.tsx');
-    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    const workspaceSrc = [
+      readSrc('src/components/settings/domains/workspace.tsx'),
+      readSrc('src/components/settings/domains/workspace/coreWorkspaceItems.tsx'),
+      readSrc('src/components/settings/domains/workspace/interfaceDisplayItems.tsx'),
+      readSrc('src/components/settings/domains/workspace/keySoundItem.tsx'),
+    ].join('\n');
 
     assert.match(appearanceSrc, /id:\s*'item:dark-mode'/);
     assert.match(appearanceSrc, /category:\s*'appearance'/);
@@ -414,10 +429,14 @@ describe('Settings Center: Architectural & design-system invariants', () => {
   });
 
   it('renders bidirectional focus linkage hints using SmoothCollapse in workspace.tsx and experimental.tsx', () => {
-    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
-    const experimentalSrc = readSrc(
-      'src/components/settings/domains/experimental.tsx'
-    );
+    const workspaceSrc = [
+      readSrc('src/components/settings/domains/workspace.tsx'),
+      readSrc('src/components/settings/domains/workspace/coreWorkspaceItems.tsx'),
+    ].join('\n');
+    const experimentalSrc = [
+      readSrc('src/components/settings/domains/experimental.tsx'),
+      readSrc('src/components/settings/domains/experimental/focusAndGoal.tsx'),
+    ].join('\n');
 
     assert.match(workspaceSrc, /data-testid="focus-linkage-hint-workspace"/);
     assert.match(workspaceSrc, /<SmoothCollapse open=\{expSentenceFocus\}/);
@@ -426,7 +445,11 @@ describe('Settings Center: Architectural & design-system invariants', () => {
   });
 
   it('restores layered card backgrounds and uses anchored smooth-scroll category sections with race-free scroll-spy', () => {
-    const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const viewSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+      readSrc('src/components/settings/maximized/useMaximizedSettingsScroll.ts'),
+    ].join('\n');
 
     // Cards must have visible layered background (not bg-transparent) across dark & light modes
     assert.doesNotMatch(viewSrc, /data-setting-card-id=\{card\.id\}[\s\S]{0,200}bg-transparent/);
@@ -684,7 +707,10 @@ describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案�
   });
 
   it('校验跳转定时器卸载清理、快捷浮层拖拽手柄/徽章去重/跨项跳转及工作区文案清理', () => {
-    const maximizedSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const maximizedSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/useMaximizedSettingsScroll.ts'),
+    ].join('\n');
     assert.match(maximizedSrc, /jumpScrollTimerRef\s*=\s*useRef<number \| null>\(null\)/);
     assert.match(
       maximizedSrc,
@@ -724,7 +750,13 @@ describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案�
     assert.match(cssSrc, /\.md-inline-cmd-inactive[\s\S]*?opacity:\s*1;/);
 
     // 实验选项 4 个子开关与全部分段控件统一消费 --accent-purple* 语义令牌
-    const expSrc = readSrc('src/components/settings/domains/experimental.tsx');
+    const expSrc = [
+      readSrc('src/components/settings/domains/experimental.tsx'),
+      readSrc('src/components/settings/domains/experimental/motionAndNavigation.tsx'),
+      readSrc('src/components/settings/domains/experimental/proseAndAudio.tsx'),
+      readSrc('src/components/settings/domains/experimental/presentationAndExcerpt.tsx'),
+      readSrc('src/components/settings/domains/experimental/focusAndGoal.tsx'),
+    ].join('\n');
     assert.match(expSrc, /bg-\[var\(--accent-purple-soft\)\]/);
     assert.match(expSrc, /hover:bg-\[var\(--accent-purple-soft-hover\)\]/);
     assert.match(expSrc, /activeTextClassName="text-\[var\(--accent-on-purple\)\]"/);
@@ -739,7 +771,10 @@ describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案�
     assert.doesNotMatch(cursorSrc, /bg-\[#81C995\]|bg-\[#0B57D0\]/);
 
     // 全屏设置中心常规卡片浅色采用同源半透明底且圆角对齐 UI_RADIUS_CLASSES.panel，并保留 PR #188 恢复默认修复
-    const maxSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const maxSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+    ].join('\n');
     assert.match(maxSrc, /\$\{UI_RADIUS_CLASSES\.panel\} px-4 py-4 border transition-colors/);
     assert.match(
       maxSrc,

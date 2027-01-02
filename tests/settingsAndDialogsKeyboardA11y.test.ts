@@ -101,7 +101,11 @@ test('SegmentedControl implements radiogroup/radio ARIA semantics and preserves 
 });
 
 test('MaximizedSettingsView implements vertical tablist navigation, main focus trap, and search ArrowDown jump', () => {
-  const src = readSource('src/components/settings/MaximizedSettingsView.tsx');
+  const src = [
+    readSource('src/components/settings/MaximizedSettingsView.tsx'),
+    readSource('src/components/settings/maximized/MaximizedSettingsSidebar.tsx'),
+    readSource('src/components/settings/maximized/useMaximizedSettingsSearch.ts'),
+  ].join('\n');
   assert.match(src, /aria-label="搜索设置项"/);
   assert.match(src, /role="tablist"/);
   assert.match(src, /aria-orientation="vertical"/);
@@ -169,11 +173,17 @@ test('SettingToggleRow, MacSwitch, and setting domain sliders expose accessible 
   assert.match(animSrc, /aria-label="动画阻尼"/);
   assert.match(animSrc, /aria-valuetext=/);
 
-  const workspaceSrc = readSource('src/components/settings/domains/workspace.tsx');
+  const workspaceSrc = [
+    readSource('src/components/settings/domains/workspace.tsx'),
+    readSource('src/components/settings/domains/workspace/keySoundItem.tsx'),
+  ].join('\n');
   assert.match(workspaceSrc, /aria-label="打字音效音量"/);
   assert.match(workspaceSrc, /aria-valuetext=/);
 
-  const experimentalSrc = readSource('src/components/settings/domains/experimental.tsx');
+  const experimentalSrc = [
+    readSource('src/components/settings/domains/experimental.tsx'),
+    readSource('src/components/settings/domains/experimental/proseAndAudio.tsx'),
+  ].join('\n');
   assert.match(experimentalSrc, /aria-label="光学声景共鸣器总音量"/);
   assert.match(experimentalSrc, /aria-valuetext=/);
 });

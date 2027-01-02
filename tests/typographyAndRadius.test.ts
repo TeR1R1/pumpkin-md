@@ -163,16 +163,20 @@ describe('UI typography scale & semantic border-radius system', () => {
   });
 
   it('does not duplicate the primary return button inside MaximizedSettingsView', () => {
-    const viewPath = path.resolve(
-      process.cwd(),
-      'src/components/settings/MaximizedSettingsView.tsx'
-    );
-    const content = fs.readFileSync(viewPath, 'utf-8');
-    assert.doesNotMatch(
-      content,
-      /setSettingsMaximized\(false\)/,
-      'MaximizedSettingsView should rely on EditorTopBar as the single return entry'
-    );
+    const viewFiles = [
+      'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/maximized/MaximizedSettingsSidebar.tsx',
+      'src/components/settings/maximized/MaximizedSettingsCard.tsx',
+      'src/components/settings/maximized/ResetAllPrefsModal.tsx',
+    ];
+    for (const rel of viewFiles) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+      assert.doesNotMatch(
+        content,
+        /setSettingsMaximized\(false\)/,
+        `${rel} should rely on EditorTopBar as the single return entry`
+      );
+    }
   });
 
   it('preserves .editor-sync-layer coordinate-lock rules in src/index.css', () => {
@@ -281,6 +285,9 @@ describe('UI typography scale & semantic border-radius system', () => {
       'src/components/explorer/ExplorerFileTree.tsx',
       'src/components/settings/SettingsPopover.tsx',
       'src/components/settings/domains/workspace.tsx',
+      'src/components/settings/domains/workspace/coreWorkspaceItems.tsx',
+      'src/components/settings/domains/workspace/interfaceDisplayItems.tsx',
+      'src/components/settings/domains/workspace/keySoundItem.tsx',
     ];
     for (const rel of noRoundedMdFiles) {
       assert.doesNotMatch(
@@ -291,7 +298,7 @@ describe('UI typography scale & semantic border-radius system', () => {
     }
 
     // 4. 重置确认弹窗内部警示底盒与安全说明区禁止使用 rounded-2xl，避免内层大于外框 12px 倒挂
-    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const maxSettingsSrc = readSrc('src/components/settings/maximized/ResetAllPrefsModal.tsx');
     const resetModalBlock =
       maxSettingsSrc.match(/data-testid="reset-all-prefs-modal"[\s\S]*?data-testid="reset-all-confirm-btn"/)?.[0] ?? '';
     assert.ok(resetModalBlock.length > 0, '未能定位重置确认弹窗片段');
